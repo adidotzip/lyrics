@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 
 const components = [
   "https://liquidglass.onemorethink.dev/r/card.json",
-  "https://liquidglass.onemorethink.dev/r/button.json"
+  "https://liquidglass.onemorethink.dev/r/button.json",
+  "https://liquidglass.onemorethink.dev/r/tabs.json"
 ];
 
 for (const component of components) {
