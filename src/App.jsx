@@ -334,7 +334,6 @@ function App() {
                 <div><p className="section-kicker">FROM APPLE MUSIC</p><h2>Popular right now</h2></div>
                 <span className="section-note">A live snapshot of the charts</span>
               </div>
-              {topError && <p className="inline-error">{topError}</p>}
               {topLoading ? (
                 <div className="skeleton-grid" aria-label="Loading music charts">
                   {Array.from({ length: 6 }, (_, index) => <div className="skeleton-card" key={index}><span /><i /><i /></div>)}
