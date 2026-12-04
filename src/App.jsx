@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import Kawarp from "@kawarp/react";
 import {
   Album, ArrowLeft, ArrowUpRight, ChevronRight, Disc3, Moon, Music2,
-  Pause, Play, RotateCcw, Search, Sun, UserRound
+  FastForward, Pause, Play, Rewind, RotateCcw, Search, Sun, UserRound
 } from "lucide-react";
 import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { GlassSearch } from "@/components/liquid-glass/glass-search";
@@ -213,12 +214,12 @@ function LyricsBody({ lyrics, song }) {
 
   useEffect(() => {
     if (!isPlaying) return undefined;
-    const startedAt = performance.now();
-    const startingPoint = playheadRef.current;
+    let lastTick = performance.now();
     let frame = 0;
     let lastPaint = 0;
     const tick = now => {
-      const next = Math.min(duration, startingPoint + now - startedAt);
+      const next = Math.min(duration, playheadRef.current + now - lastTick);
+      lastTick = now;
       playheadRef.current = next;
       if (lyricsElement.current && mode === "timed") lyricsElement.current.currentTime = next;
       if (now - lastPaint > 75 || next >= duration) {
@@ -270,33 +271,51 @@ function LyricsBody({ lyrics, song }) {
       )}
 
       {canPreview && mode !== "plain" && (
-        <div className="lyrics-player" aria-label="Timed lyrics preview">
-          <GlassButton
-            size="md"
-            material="tinted"
-            className="preview-toggle"
-            type="button"
-            onClick={togglePreview}
-            aria-label={isPlaying ? "Pause lyrics preview" : "Play lyrics preview"}
-            icon={isPlaying ? <Pause size={17} /> : <Play size={17} />}
-          />
-          <div className="preview-timeline">
-            <input
-              type="range"
-              min="0"
-              max={duration}
-              step="100"
-              value={Math.min(playhead, duration)}
-              onChange={event => seek(event.target.value)}
-              aria-label="Seek through lyric preview"
-            />
-            <div className="preview-times"><span>{formatDuration(playhead)}</span><span>{formatDuration(duration)}</span></div>
+        <section className="lyrics-player" aria-label="Timed lyrics preview">
+          <div className="player-heading">
+            <div className="player-heading-copy">
+              <span className="player-kicker">LYRICS PREVIEW</span>
+              <span className="player-sync-type">{mode === "timed" ? "Word-by-word sync" : "Line-by-line sync"}</span>
+            </div>
+            <span className={"player-status" + (isPlaying ? " is-playing" : "")}>{isPlaying ? "Playing" : "Paused"}</span>
           </div>
-          <button className="preview-reset" type="button" onClick={() => { setIsPlaying(false); seek(0); }} aria-label="Restart lyrics preview" title="Restart preview">
-            <RotateCcw size={16} />
-          </button>
-          <span className="preview-note">Preview only · no audio</span>
-        </div>
+          <div className="player-controls">
+            <div className="player-transport">
+              <button className="player-skip" type="button" onClick={() => seek(playheadRef.current - 10000)} aria-label="Back ten seconds" title="Back 10 seconds">
+                <Rewind size={17} />
+              </button>
+              <GlassButton
+                size="lg"
+                material="tinted"
+                className="preview-toggle"
+                type="button"
+                onClick={togglePreview}
+                aria-label={isPlaying ? "Pause lyrics preview" : "Play lyrics preview"}
+                aria-pressed={isPlaying}
+                icon={isPlaying ? <Pause size={20} /> : <Play size={20} />}
+              />
+              <button className="player-skip" type="button" onClick={() => seek(playheadRef.current + 10000)} aria-label="Forward ten seconds" title="Forward 10 seconds">
+                <FastForward size={17} />
+              </button>
+            </div>
+            <div className="preview-timeline">
+              <input
+                type="range"
+                min="0"
+                max={duration}
+                step="100"
+                value={Math.min(playhead, duration)}
+                onChange={event => seek(event.target.value)}
+                aria-label="Seek through lyric preview"
+              />
+              <div className="preview-times">
+                <span>{formatDuration(playhead)}</span>
+                <span>{formatDuration(duration)}</span>
+              </div>
+            </div>
+          </div>
+          <p className="player-footnote">Move through the lyrics without playing audio. Select any synced line to jump to it.</p>
+        </section>
       )}
 
       {mode === "timed" && lyrics?.ttml ? (
@@ -326,6 +345,30 @@ function LyricsBody({ lyrics, song }) {
       )}
       {!canPreview && lyrics?.plainLyrics && <p className="preview-unavailable">Playback preview needs timed lyrics for this track.</p>}
     </>
+  );
+}
+
+function AlbumBackdrop({ song, prefersReducedMotion }) {
+  const source = artworkUrl(song?.artworkUrl100 || song?.artworkUrl, 1200);
+  if (!source) return null;
+
+  return (
+    <div className="ambient-background" aria-hidden="true">
+      <Kawarp
+        src={source}
+        autoPlay={!prefersReducedMotion}
+        warpIntensity={0.68}
+        blurPasses={20}
+        animationSpeed={0.38}
+        transitionDuration={1100}
+        saturation={1.22}
+        tintIntensity={0.18}
+        dithering={0.006}
+        className="ambient-kawarp"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+      />
+      <div className="ambient-background-wash" />
+    </div>
   );
 }
 
@@ -588,8 +631,11 @@ function App() {
     setTheme(current => current === "dark" ? "light" : "dark");
   };
 
+  const backgroundSong = selectedSong || recent[0] || popularSongs[0];
+
   return (
     <div className="app-shell">
+      <AlbumBackdrop song={backgroundSong} prefersReducedMotion={prefersReducedMotion} />
       <header className="topbar">
         <button type="button" className="brand" onClick={goHome} aria-label="Lyrics home">lyrics<span>.</span></button>
         <div className="top-actions">
@@ -633,7 +679,7 @@ function App() {
               <section className="content-section popular-section">
                 <div className="section-heading"><h2>Popular</h2></div>
                 {topLoading ? (
-                  <div className="loading-state" role="status" aria-label="Loading popular music"><span className="loader-orbit" /></div>
+                  <div className="loading-state" role="status" aria-label="Loading popular music"><img className="app-loader" src="/loading.svg" alt="" width="48" height="48" /></div>
                 ) : popularSongs.length === 0 ? (
                   <div className="state-panel"><Disc3 size={25} /><h3>Popular music is unavailable</h3><p>{topError || "The music catalogue did not return chart entries."}</p></div>
                 ) : (
@@ -668,7 +714,7 @@ function App() {
                   <button className="text-action" type="button" onClick={() => runSearch(lastQuery || query, searchType, false)}>Try again <ArrowUpRight size={14} /></button>
                 </div>
               )}
-              {searchBusy && <div className="loading-state" role="status" aria-label="Searching music"><span className="loader-orbit" /></div>}
+              {searchBusy && <div className="loading-state" role="status" aria-label="Searching music"><img className="app-loader" src="/loading.svg" alt="" width="48" height="48" /></div>}
               {!searchBusy && !searchError && results.length === 0 && (
                 <div className="state-panel"><Search size={25} /><h3>No results found</h3><p>Try a different spelling or choose another search layer.</p></div>
               )}
@@ -702,7 +748,7 @@ function App() {
                     <h2>Lyrics</h2>
                     <span className="lyrics-source">Timed display when available</span>
                   </div>
-                  {lyricsBusy && <div className="lyrics-loading" role="status"><span className="loader-orbit" /><p>Finding lyrics…</p></div>}
+                  {lyricsBusy && <div className="lyrics-loading" role="status"><img className="app-loader" src="/loading.svg" alt="" width="48" height="48" /><p>Finding lyrics…</p></div>}
                   {!lyricsBusy && lyricsError && (
                     <div className="state-panel state-error">
                       <Disc3 size={26} />
