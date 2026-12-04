@@ -433,7 +433,7 @@ function App() {
               <h1>Search results</h1>
               <p className="search-count">{searchBusy ? "Finding your music…" : results.length ? `${results.length} songs for “${lastQuery}”` : `Songs matching “${lastQuery}”`}</p>
             </div>
-            <SearchBox compact onChange={setQuery} onSelect={selectSong} onSearch={term => runSearch(term, true)} />
+            <SearchBox compact onChange={() => {}} onSelect={selectSong} onSearch={term => runSearch(term, true)} />
             {searchError && <div className="state-panel state-error"><Disc3 size={24} /><h3>We couldn’t search right now</h3><p>{searchError}</p><button type="button" className="text-action" onClick={() => runSearch(query, false)}>Try again <ArrowUpRight size={14} /></button></div>}
             {searchBusy && results.length === 0 && <div className="song-list">{Array.from({ length: 5 }, (_, index) => <div className="song-skeleton" key={index}><span /><i /><i /></div>)}</div>}
             {!searchBusy && !searchError && results.length === 0 && <div className="state-panel"><Search size={27} /><h3>No songs found</h3><p>Try another spelling, a different artist, or a shorter search.</p></div>}
