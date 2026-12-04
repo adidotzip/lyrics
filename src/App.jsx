@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassCard } from "@/components/liquid-glass/glass-card";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import {
   artworkUrl, getLyrics, getTopSongs, normalizeSong, readLyricsPayload,
   searchMusic, splitLrc
@@ -80,9 +81,15 @@ function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
 function LyricsBody({ lyrics, song }) {
   const elementRef = useRef(null);
   const lines = useMemo(() => splitLrc(lyrics?.syncedLyrics), [lyrics?.syncedLyrics]);
+  const modes = useMemo(() => [
+    ...(lyrics?.ttml ? [{ value: "timed", label: "Word sync" }] : []),
+    ...(lyrics?.syncedLyrics ? [{ value: "line", label: "Line sync" }] : []),
+    ...(lyrics?.plainLyrics ? [{ value: "plain", label: "Plain" }] : [])
+  ], [lyrics]);
+  const [mode, setMode] = useState(() => lyrics?.ttml ? "timed" : lyrics?.syncedLyrics ? "line" : "plain");
 
   useEffect(() => {
-    if (!elementRef.current || !lyrics?.ttml) return;
+    if (!elementRef.current || !lyrics?.ttml || mode !== "timed") return;
     const element = elementRef.current;
     element.ttml = lyrics.ttml;
     element.setAttribute("song-title", song.trackName);
@@ -91,21 +98,45 @@ function LyricsBody({ lyrics, song }) {
     if (song.trackTimeMillis) element.setAttribute("song-duration", String(song.trackTimeMillis));
     element.setAttribute("autoscroll", "");
     element.setAttribute("interpolate", "");
-  }, [lyrics, song]);
+  }, [lyrics, song, mode]);
 
-  if (lyrics?.ttml) {
-    return <div className="am-lyrics-wrap"><am-lyrics ref={elementRef} song-title={song.trackName} song-artist={song.artistName} autoscroll interpolate /></div>;
-  }
-  if (lines.length) return <div className="fallback-lyrics">{lines.map(line => <p key={line.id}>{line.text}</p>)}</div>;
-  if (lyrics?.plainLyrics) {
-    return <div className="fallback-lyrics plain-lyrics">{lyrics.plainLyrics.split(/\r?\n/).map((line, index) => <p key={index}>{line || " "}</p>)}</div>;
-  }
+  useEffect(() => {
+    if (!modes.some(option => option.value === mode)) {
+      setMode(lyrics?.ttml ? "timed" : lyrics?.syncedLyrics ? "line" : "plain");
+    }
+  }, [lyrics, mode, modes]);
+
   return (
-    <div className="lyrics-empty">
-      <AudioLines size={34} strokeWidth={1.3} />
-      <h3>Lyrics aren’t available yet</h3>
-      <p>We couldn’t find a lyrics match for this recording. Try another edition or search for the song title.</p>
-    </div>
+    <>
+      {modes.length > 1 && (
+        <div className="lyrics-mode-control">
+          <GlassTabs
+            aria-label="Lyrics display mode"
+            value={mode}
+            onValueChange={setMode}
+            options={modes}
+            size="sm"
+          />
+        </div>
+      )}
+      {mode === "timed" && lyrics?.ttml ? (
+        <div className="am-lyrics-wrap">
+          <am-lyrics ref={elementRef} song-title={song.trackName} song-artist={song.artistName} autoscroll interpolate />
+        </div>
+      ) : mode === "line" && lines.length ? (
+        <div className="fallback-lyrics">{lines.map(line => <p key={line.id}>{line.text}</p>)}</div>
+      ) : mode === "plain" && lyrics?.plainLyrics ? (
+        <div className="fallback-lyrics plain-lyrics">
+          {lyrics.plainLyrics.split(/\\r?\\n/).map((line, index) => <p key={index}>{line || " "}</p>)}
+        </div>
+      ) : (
+        <div className="lyrics-empty">
+          <AudioLines size={34} strokeWidth={1.3} />
+          <h3>Lyrics aren’t available yet</h3>
+          <p>We couldn’t find a lyrics match for this recording. Try another edition or search for the song title.</p>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -300,8 +331,6 @@ function App() {
 
   return (
     <div className="app-shell">
-      <div className="ambient ambient-one" aria-hidden="true" />
-      <div className="ambient ambient-two" aria-hidden="true" />
       <header className="topbar">
         <button className="brand" type="button" onClick={goHome} aria-label="Adi Lyrics home">
           <span className="brand-mark"><AudioLines size={18} strokeWidth={2.2} /></span>
