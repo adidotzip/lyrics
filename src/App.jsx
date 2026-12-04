@@ -4,6 +4,7 @@ import {
   Music2, Search, Sun, X
 } from "lucide-react";
 import { GlassButton, GlassTabs } from "@/components/liquid-glass";
+import { GlassSearch } from "@/components/liquid-glass/glass-search";
 import {
   artworkUrl, getLyrics, getTopSongs, normalizeSong, readLyricsPayload,
   searchMusic, splitLrc
@@ -61,15 +62,36 @@ function SongRow({ song: rawSong, onSelect, index }) {
 }
 
 function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
+  const layers = useMemo(() => [{
+    value: "tracks",
+    label: "Songs",
+    icon: <Music2 size={16} />,
+    search: async (term, signal) => {
+      const data = await searchMusic(term, signal);
+      return (Array.isArray(data?.results) ? data.results : []).slice(0, 8).map(raw => {
+        const song = normalizeSong(raw);
+        return {
+          value: song.trackId ? String(song.trackId) : song.trackName,
+          label: song.trackName,
+          description: song.artistName
+        };
+      });
+    }
+  }], []);
   return (
-    <form className={`search-box ${compact ? "search-box-compact" : ""}`} onSubmit={onSubmit} role="search">
-      <input type="search" value={value} onChange={event => onChange(event.target.value)}
-        placeholder="Song, artist or album" aria-label="Search songs, artists, and albums" autoComplete="off" />
-      {value && <button className="clear-search" type="button" onClick={() => onChange("")} aria-label="Clear search"><X size={16} /></button>}
-      {compact && <GlassButton type="submit" size="lg" material="tinted" className="search-submit" disabled={busy || !value.trim()}>
-        {busy ? <span className="button-spinner" /> : "Search"}
-      </GlassButton>}
-    </form>
+    <div className={`search-box ${compact ? "search-box-compact" : ""}`} role="search">
+      <GlassSearch
+        label="Search songs, artists and albums"
+        placeholder="Song, artist or album"
+        className="w-full"
+        material="tinted"
+        layers={layers}
+        onQueryChange={onChange}
+        onAction={(item) => { onChange(item.label); onSubmit({ preventDefault() {} }); }}
+        empty="No matching songs"
+      />
+      {busy && <span className="search-busy-indicator" aria-label="Searching" />}
+    </div>
   );
 }
 
