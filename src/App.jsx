@@ -3,9 +3,7 @@ import {
   ArrowLeft, ArrowUpRight, AudioLines, ChevronRight, Disc3, Moon,
   Music2, Search, Sun, X
 } from "lucide-react";
-import { GlassButton } from "@/components/liquid-glass/glass-button";
-import { GlassCard } from "@/components/liquid-glass/glass-card";
-import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
+import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import {
   artworkUrl, getLyrics, getTopSongs, normalizeSong, readLyricsPayload,
   searchMusic, splitLrc
@@ -341,9 +339,15 @@ function App() {
           {recent.length > 0 && <button type="button" onClick={() => { setPage("home"); document.getElementById("recent")?.scrollIntoView({ behavior: "smooth" }); }}>Recently explored</button>}
         </nav>
         <div className="top-actions">
-          <button className="theme-toggle" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+          <GlassButton
+            size="md"
+            material="tinted"
+            className="theme-toggle"
+            type="button"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            icon={theme === "dark" ? <Sun /> : <Moon />}
+          />
           <a className="api-link" href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">API <ArrowUpRight size={14} /></a>
         </div>
       </header>
@@ -419,7 +423,7 @@ function App() {
             <button className="back-link lyrics-back" type="button" onClick={goBackToSearch}><ArrowLeft size={16} /> Back to results</button>
             <div className="lyrics-layout">
               <aside className="song-aside">
-                <GlassCard className="cover-shadow"><Artwork song={selectedSong} className="cover-art" size={800} /></GlassCard>
+                <div className="cover-shadow"><Artwork song={selectedSong} className="cover-art" size={800} /></div>
                 <div className="song-details">
                   <p className="section-kicker">NOW READING</p>
                   <h1>{selectedSong.trackName}</h1>
