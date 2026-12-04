@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "m3-svelte/etc/styles.css";
+@import "m3-svelte/etc/recommended-styles.css";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
@@ -882,4 +884,157 @@ am-lyrics {
   .song-row:active {
     transform: none;
   }
+}
+
+
+/* Material 3 colour system */
+@function --m3-density(--size) {
+  result: var(--size);
+}
+
+@layer tokens {
+  :root {
+    --m3c-surface: light-dark(#fff4f4, #240307);
+    --m3c-surface-container-lowest: light-dark(#fff, #000);
+    --m3c-surface-container-low: light-dark(#ffeced, #2c050b);
+    --m3c-surface-container: light-dark(#ffe1e2, #360910);
+    --m3c-surface-container-high: light-dark(#ffdadb, #3f0d15);
+    --m3c-surface-container-highest: light-dark(#ffd2d4, #49121a);
+    --m3c-on-surface: light-dark(#4d2125, #ffdedf);
+    --m3c-on-surface-variant: light-dark(#824c51, #dc9a9e);
+    --m3c-outline: light-dark(#a2676b, #a0656a);
+    --m3c-outline-variant: light-dark(#de9ca0, #6b393e);
+    --m3c-inverse-surface: light-dark(#240307, #fff8f7);
+    --m3c-inverse-on-surface: light-dark(#cc8c90, #7b464a);
+    --m3c-primary: light-dark(#af281a, #ff8e7d);
+    --m3c-on-primary: light-dark(#fff0ee, #640200);
+    --m3c-primary-container: #ff7763;
+    --m3c-on-primary-container: #4e0100;
+    --m3c-inverse-primary: light-dark(#f85d48, #af281a);
+    --m3c-secondary: light-dark(#a03646, #fe7e8c);
+    --m3c-on-secondary: light-dark(#ffefef, #570016);
+    --m3c-secondary-container: light-dark(#ffc2c6, #842132);
+    --m3c-on-secondary-container: light-dark(#852233, #ffc1c4);
+    --m3c-tertiary: light-dark(#7b40a2, #d797ff);
+    --m3c-on-tertiary: light-dark(#fdeeff, #4c0a73);
+    --m3c-tertiary-container: light-dark(#d797ff, #c989f1);
+    --m3c-on-tertiary-container: light-dark(#4c0a73, #3e0060);
+    --m3c-error: light-dark(#b41340, #ff6e84);
+    --m3c-on-error: light-dark(#ffefef, #490013);
+    --m3c-error-container: light-dark(#f74b6d, #a70138);
+    --m3c-on-error-container: light-dark(#510017, #ffb2b9);
+    --m3c-shadow: #000;
+    --m3c-scrim: #000;
+    --m3c-on-on-primary: light-dark(#ae2819, #ff8e7d);
+    --m3c-primary-container-subtle: light-dark(#ffc7be, #600100);
+    --m3c-on-primary-container-subtle: light-dark(#931208, #ff8a77);
+    --m3c-secondary-container-subtle: light-dark(#ffc6c9, #5f021a);
+    --m3c-on-secondary-container-subtle: light-dark(#872434, #ff8793);
+    --m3c-tertiary-container-subtle: light-dark(#ecc7ff, #47016e);
+    --m3c-on-tertiary-container-subtle: light-dark(#672c8e, #d191f9);
+    --m3c-error-container-subtle: light-dark(#ffc6cb, #5f001c);
+    --m3c-on-error-container-subtle: light-dark(#960031, #ff8796);
+  }
+}
+
+@font-face {
+  font-family: "Allo";
+  src: url("https://raw.githubusercontent.com/adidotzip/resources/main/Fonts/allo/fonts/AlloVariable-Round100.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  font-family: "Allo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --page: var(--m3c-surface);
+  --surface: color-mix(in srgb, var(--m3c-surface-container-low) 82%, transparent);
+  --surface-solid: var(--m3c-surface-container-lowest);
+  --surface-muted: var(--m3c-surface-container);
+  --text: var(--m3c-on-surface);
+  --muted: var(--m3c-on-surface-variant);
+  --faint: var(--m3c-outline);
+  --line: color-mix(in srgb, var(--m3c-outline-variant) 34%, transparent);
+  --accent: var(--m3c-primary);
+  --accent-deep: var(--m3c-secondary);
+  background: var(--page);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+html, body, #root, .app-shell, main {
+  min-height: 100%;
+  background: var(--page);
+  color: var(--text);
+}
+body {
+  font-family: "Allo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  transition: background .28s var(--motion-ease), color .28s var(--motion-ease);
+}
+button, input { font-family: inherit; }
+.topbar { display: flex !important; justify-content: space-between; }
+.top-actions { margin-left: auto; }
+.brand { font-family: "Allo", sans-serif; font-weight: 700; }
+.brand span { color: var(--m3c-primary); }
+
+.search-box {
+  width: 100%;
+  max-width: 680px;
+  min-height: 48px;
+  height: auto;
+  margin-inline: auto;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.search-box:focus-within { border: 0; box-shadow: none; transform: none; }
+.search-box > * { display: block; width: 100%; max-width: none; }
+.search-box-compact { width: 100%; max-width: 100%; }
+.search-box [role="combobox"] { width: 100%; }
+.search-box [role="listbox"] { z-index: 20; }
+.search-box [role="option"] { font-family: inherit; }
+.song-title, .song-artist-inline, .song-subtitle, .song-meta,
+.section-heading h2, .search-page-heading h1, .song-details h1,
+.song-artist-large, .fallback-lyrics p { font-family: "Allo", sans-serif; }
+.song-row {
+  border-radius: 16px;
+  transition: background .2s var(--motion-ease), transform .2s var(--motion-ease);
+}
+.song-row:hover { background: color-mix(in srgb, var(--m3c-primary-container) 13%, transparent); }
+.activity-island {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--m3c-surface-container-high) 88%, transparent);
+  color: var(--text);
+}
+.activity-message { display: inline-flex; align-items: center; gap: 8px; }
+.activity-loader { width: 18px; height: 18px; display: block; }
+.loading-state { display: grid; min-height: 180px; place-items: center; color: var(--muted); }
+.loading-state img, .lyrics-loading img { display: block; width: 42px; height: 42px; }
+.search-loading-state { min-height: 220px; }
+.lyrics-loading {
+  display: flex;
+  min-height: 46vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--muted);
+}
+.lyrics-loading img { width: 48px; height: 48px; }
+.lyrics-loading p { margin: 0; font-size: 14px; }
+.footer { border-color: var(--line); }
+@media (max-width: 760px) {
+  .topbar { width: calc(100% - 40px); }
+  .home-view, .search-view, .lyrics-view { width: calc(100% - 40px); }
+  .hero { padding: 54px 0 42px; }
+  .search-box { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body { transition: none; }
 }
