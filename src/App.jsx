@@ -431,6 +431,7 @@ function App() {
                 
               </section>
             </div>
+            <div className="lyric-rail" aria-hidden="true">{Array.from({ length: 34 }, (_, index) => <span key={index} />)}</div>
           </section>
         )}
       </main>
