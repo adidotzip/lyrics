@@ -115,6 +115,7 @@ function App() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [topSongs, setTopSongs] = useState([]);
+  const [topLoading, setTopLoading] = useState(true);
   const [topError, setTopError] = useState("");
   const [recent, setRecent] = useState(readRecent);
   const [selectedSong, setSelectedSong] = useState(null);
@@ -137,7 +138,8 @@ function App() {
     const controller = new AbortController();
     getTopSongs(controller.signal)
       .then(data => setTopSongs(Array.isArray(data?.results) ? data.results : []))
-      .catch(error => { if (error.name !== "AbortError") setTopError(error.message); });
+      .catch(error => { if (error.name !== "AbortError") setTopError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setTopLoading(false); });
     return () => controller.abort();
   }, []);
 
@@ -333,10 +335,12 @@ function App() {
                 <span className="section-note">A live snapshot of the charts</span>
               </div>
               {topError && <p className="inline-error">{topError}</p>}
-              {topSongs.length === 0 && !topError ? (
+              {topLoading ? (
                 <div className="skeleton-grid" aria-label="Loading music charts">
                   {Array.from({ length: 6 }, (_, index) => <div className="skeleton-card" key={index}><span /><i /><i /></div>)}
                 </div>
+              ) : topSongs.length === 0 ? (
+                <div className="state-panel chart-empty"><Disc3 size={24} /><h3>Charts are unavailable</h3><p>{topError || "Apple Music did not return chart entries right now."}</p></div>
               ) : (
                 <div className="chart-grid">
                   {topAsSongs.slice(0, 8).map((song, index) => (
