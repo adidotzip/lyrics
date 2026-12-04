@@ -10,6 +10,7 @@
     "dev": "npm run ui:install && vite --host 0.0.0.0",
     "build": "npm run ui:install && vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "start": "node api/index.js",
     "test": "node --test"
   },
   "license": "MIT",
