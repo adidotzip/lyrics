@@ -49,24 +49,21 @@ function Artwork({ song, className = "", size = 600 }) {
     : <div className={`artwork artwork-placeholder ${className}`} aria-label="Artwork unavailable"><Music2 size={28} strokeWidth={1.5} /></div>;
 }
 
-function SongRow({ song: rawSong, onSelect, index }) {
+function SongRow({ song: rawSong, onSelect }) {
   const song = normalizeSong(rawSong);
   const prefersReducedMotion = useReducedMotion();
   const rowTransition = prefersReducedMotion ? { duration: 0.01 } : spring;
   return (
     <motion.button layout initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -5 }} transition={rowTransition} className="song-row" onClick={() => onSelect(song)} type="button">
-      <span className="song-index">{index != null ? String(index + 1).padStart(2, "0") : <Music2 size={16} />}</span>
       <Artwork song={song} className="row-artwork" size={200} />
       <span className="song-copy">
-        <span className="song-title">{song.trackName}</span>
-        <span className="song-subtitle">{song.artistName}{song.collectionName ? ` · ${song.collectionName}` : ""}</span>
+        <span className="song-main-line"><span className="song-title">{song.trackName}</span><span className="song-artist-inline">{song.artistName}</span></span>
+        <span className="song-subtitle">{song.collectionName || "Single"}{formatDate(song.releaseDate) ? ` · ${formatDate(song.releaseDate)}` : ""}</span>
       </span>
       <span className="song-meta">{formatDuration(song.trackTimeMillis)}</span>
-      <ChevronRight className="row-chevron" size={17} />
     </motion.button>
   );
 }
-
 function SearchBox({ value, onChange, onSelect, compact = false }) {
   return (
     <div className={`search-box ${compact ? "search-box-compact" : ""}`} role="search">
