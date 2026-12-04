@@ -110,3 +110,98 @@ main{position:relative;z-index:1}.home-view,.search-view,.lyrics-view{width:min(
   am-lyrics{--lyplus-font-size-base:23px;--am-lyrics-line-spacing:18px}.fallback-lyrics p{font-size:21px}.footer-links{gap:12px;font-size:9px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+/* Refined, content-first layout */
+.topbar {
+  position: sticky;
+  top: 0;
+  background: color-mix(in srgb, var(--page) 82%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+}
+.hero {
+  padding: clamp(76px, 10vw, 116px) 0 76px;
+}
+.hero h1 {
+  margin: 0 0 34px;
+  font-size: clamp(48px, 6.4vw, 68px);
+  line-height: 1.02;
+  letter-spacing: -.072em;
+  font-weight: 680;
+}
+.hero h1 span {
+  color: var(--muted);
+  font-weight: 520;
+}
+.hero-search-wrap {
+  width: min(620px, 100%);
+  margin: 0 auto;
+}
+.hero-glass-search {
+  width: 100%;
+  max-width: 100%;
+}
+.chart-section {
+  padding-top: 12px;
+}
+.section-heading {
+  margin-bottom: 25px;
+}
+.chart-grid {
+  gap: 28px 20px;
+}
+.chart-art-wrap {
+  border-radius: 14px;
+  box-shadow: none;
+}
+.chart-card:active .chart-art-wrap,
+.song-row:active {
+  transform: scale(.985);
+}
+.chart-card:active .chart-art-wrap {
+  box-shadow: none;
+}
+.song-row {
+  transition: background .18s ease, padding .18s ease, transform .18s ease;
+}
+.song-row:hover {
+  padding-left: 9px;
+}
+.search-box {
+  background: var(--surface-solid);
+  box-shadow: 0 1px 2px rgba(0,0,0,.035), 0 8px 24px rgba(0,0,0,.035);
+}
+.search-box:focus-within {
+  transform: none;
+}
+button, a {
+  -webkit-tap-highlight-color: transparent;
+}
+button:active:not(:disabled) {
+  transition-duration: .08s;
+}
+@media (max-width: 760px) {
+  .hero {
+    padding: 76px 0 58px;
+  }
+  .hero h1 {
+    margin-bottom: 28px;
+  }
+  .chart-grid {
+    gap: 22px 14px;
+  }
+}
+@media (max-width: 480px) {
+  .hero {
+    padding: 68px 0 48px;
+  }
+  .hero h1 {
+    margin-bottom: 25px;
+    font-size: clamp(42px, 11vw, 50px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chart-card:active .chart-art-wrap,
+  .song-row:active {
+    transform: none;
+  }
+}
