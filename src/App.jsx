@@ -151,6 +151,7 @@ function App() {
     searchAbort.current = controller;
     setSearchBusy(true);
     setSearchError("");
+    setResults([]);
     setPage("search");
     setLastQuery(value);
     if (updateUrl) {
@@ -169,7 +170,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (page !== "search" || !query.trim()) return;
+    if (page !== "search") return;
+    if (!query.trim()) {
+      setResults([]);
+      setSearchBusy(false);
+      return;
+    }
+    setSearchBusy(true);
     clearTimeout(debounce.current);
     debounce.current = setTimeout(() => {
       if (pendingSearch.current === query.trim()) {
@@ -266,12 +273,11 @@ function App() {
   };
 
   const goBackToSearch = () => {
-    setPage("search");
+    const value = lastQuery || query || [selectedSong?.trackName, selectedSong?.artistName].filter(Boolean).join(" ");
     setSelectedSong(null);
     setLyrics(null);
-    const value = lastQuery || query;
-    const params = new URLSearchParams({ q: value });
-    window.history.pushState({ page: "search" }, "", `/?${params}`);
+    setQuery(value);
+    runSearch(value, true);
   };
 
   const submitSearch = event => {
