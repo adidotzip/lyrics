@@ -342,7 +342,7 @@ function App() {
           <GlassButton
             size="md"
             material="tinted"
-            className="theme-toggle"
+            className="theme-toggle w-10 !px-0"
             type="button"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
@@ -378,7 +378,7 @@ function App() {
                 <div className="chart-grid">
                   {topAsSongs.slice(0, 8).map((song, index) => (
                     <button className="chart-card" type="button" key={song.trackId || `${song.trackName}-${index}`} onClick={() => selectSong(song)}>
-                      <div className="chart-art-wrap"><Artwork song={song} className="chart-art" size={400} /><span className="chart-rank">{String(index + 1).padStart(2, "0")}</span><span className="chart-play"><AudioLines size={18} /></span></div>
+                      <div className="chart-art-wrap"><Artwork song={song} className="chart-art" size={400} /><span className="chart-rank">{String(index + 1).padStart(2, "0")}</span></div>
                       <span className="chart-title">{song.trackName}</span>
                       <span className="chart-artist">{song.artistName}</span>
                     </button>
