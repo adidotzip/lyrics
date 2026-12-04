@@ -3,7 +3,8 @@ import {
   ArrowLeft, ArrowUpRight, AudioLines, ChevronRight, Disc3, Moon,
   Music2, Search, Sun, X
 } from "lucide-react";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
 import {
   artworkUrl, getLyrics, getTopSongs, normalizeSong, readLyricsPayload,
   searchMusic, splitLrc
