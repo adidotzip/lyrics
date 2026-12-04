@@ -3,8 +3,7 @@ import {
   ArrowLeft, ArrowUpRight, AudioLines, ChevronRight, Disc3, Moon,
   Music2, Search, Sun, X
 } from "lucide-react";
-import { GlassButton } from "@/components/liquid-glass/glass-button";
-import { GlassCard } from "@/components/liquid-glass/glass-card";
+import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import {
   artworkUrl, getLyrics, getTopSongs, normalizeSong, readLyricsPayload,
   searchMusic, splitLrc
@@ -70,7 +69,7 @@ function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
       <input type="search" value={value} onChange={event => onChange(event.target.value)}
         placeholder="Search songs, artists, albums..." aria-label="Search songs, artists, and albums" autoComplete="off" />
       {value && <button className="clear-search" type="button" onClick={() => onChange("")} aria-label="Clear search"><X size={16} /></button>}
-      <GlassButton type="submit" size="md" material="tinted" className="search-submit" disabled={busy || !value.trim()}>
+      <GlassButton type="submit" size="lg" material="tinted" className="search-submit" disabled={busy || !value.trim()}>
         {busy ? <span className="button-spinner" /> : "Search"}
       </GlassButton>
     </form>
@@ -80,9 +79,15 @@ function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
 function LyricsBody({ lyrics, song }) {
   const elementRef = useRef(null);
   const lines = useMemo(() => splitLrc(lyrics?.syncedLyrics), [lyrics?.syncedLyrics]);
+  const modes = useMemo(() => [
+    ...(lyrics?.ttml ? [{ value: "timed", label: lyrics.syncLevel === "line" ? "Line sync" : "Word sync" }] : []),
+    ...(lyrics?.syncedLyrics && lyrics?.syncLevel !== "line" ? [{ value: "line", label: "Line sync" }] : []),
+    ...(lyrics?.plainLyrics ? [{ value: "plain", label: "Plain" }] : [])
+  ], [lyrics]);
+  const [mode, setMode] = useState(() => lyrics?.ttml ? "timed" : lyrics?.syncedLyrics ? "line" : "plain");
 
   useEffect(() => {
-    if (!elementRef.current || !lyrics?.ttml) return;
+    if (!elementRef.current || !lyrics?.ttml || mode !== "timed") return;
     const element = elementRef.current;
     element.ttml = lyrics.ttml;
     element.setAttribute("song-title", song.trackName);
@@ -91,21 +96,45 @@ function LyricsBody({ lyrics, song }) {
     if (song.trackTimeMillis) element.setAttribute("song-duration", String(song.trackTimeMillis));
     element.setAttribute("autoscroll", "");
     element.setAttribute("interpolate", "");
-  }, [lyrics, song]);
+  }, [lyrics, song, mode]);
 
-  if (lyrics?.ttml) {
-    return <div className="am-lyrics-wrap"><am-lyrics ref={elementRef} song-title={song.trackName} song-artist={song.artistName} autoscroll interpolate /></div>;
-  }
-  if (lines.length) return <div className="fallback-lyrics">{lines.map(line => <p key={line.id}>{line.text}</p>)}</div>;
-  if (lyrics?.plainLyrics) {
-    return <div className="fallback-lyrics plain-lyrics">{lyrics.plainLyrics.split(/\r?\n/).map((line, index) => <p key={index}>{line || " "}</p>)}</div>;
-  }
+  useEffect(() => {
+    if (!modes.some(option => option.value === mode)) {
+      setMode(lyrics?.ttml ? "timed" : lyrics?.syncedLyrics ? "line" : "plain");
+    }
+  }, [lyrics, mode, modes]);
+
   return (
-    <div className="lyrics-empty">
-      <AudioLines size={34} strokeWidth={1.3} />
-      <h3>Lyrics aren’t available yet</h3>
-      <p>We couldn’t find a lyrics match for this recording. Try another edition or search for the song title.</p>
-    </div>
+    <>
+      {modes.length > 1 && (
+        <div className="lyrics-mode-control">
+          <GlassTabs
+            aria-label="Lyrics display mode"
+            value={mode}
+            onValueChange={setMode}
+            options={modes}
+            size="sm"
+          />
+        </div>
+      )}
+      {mode === "timed" && lyrics?.ttml ? (
+        <div className="am-lyrics-wrap">
+          <am-lyrics ref={elementRef} song-title={song.trackName} song-artist={song.artistName} autoscroll interpolate />
+        </div>
+      ) : mode === "line" && lines.length ? (
+        <div className="fallback-lyrics">{lines.map(line => <p key={line.id}>{line.text}</p>)}</div>
+      ) : mode === "plain" && lyrics?.plainLyrics ? (
+        <div className="fallback-lyrics plain-lyrics">
+          {lyrics.plainLyrics.split(/\r?\n/).map((line, index) => <p key={index}>{line || " "}</p>)}
+        </div>
+      ) : (
+        <div className="lyrics-empty">
+          <AudioLines size={34} strokeWidth={1.3} />
+          <h3>Lyrics aren’t available yet</h3>
+          <p>We couldn’t find a lyrics match for this recording. Try another edition or search for the song title.</p>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -300,8 +329,6 @@ function App() {
 
   return (
     <div className="app-shell">
-      <div className="ambient ambient-one" aria-hidden="true" />
-      <div className="ambient ambient-two" aria-hidden="true" />
       <header className="topbar">
         <button className="brand" type="button" onClick={goHome} aria-label="Adi Lyrics home">
           <span className="brand-mark"><AudioLines size={18} strokeWidth={2.2} /></span>
@@ -312,9 +339,15 @@ function App() {
           {recent.length > 0 && <button type="button" onClick={() => { setPage("home"); document.getElementById("recent")?.scrollIntoView({ behavior: "smooth" }); }}>Recently explored</button>}
         </nav>
         <div className="top-actions">
-          <button className="theme-toggle" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
-            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+          <GlassButton
+            size="md"
+            material="tinted"
+            className="theme-toggle w-10 !px-0"
+            type="button"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            icon={theme === "dark" ? <Sun /> : <Moon />}
+          />
           <a className="api-link" href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">API <ArrowUpRight size={14} /></a>
         </div>
       </header>
@@ -345,7 +378,7 @@ function App() {
                 <div className="chart-grid">
                   {topAsSongs.slice(0, 8).map((song, index) => (
                     <button className="chart-card" type="button" key={song.trackId || `${song.trackName}-${index}`} onClick={() => selectSong(song)}>
-                      <div className="chart-art-wrap"><Artwork song={song} className="chart-art" size={400} /><span className="chart-rank">{String(index + 1).padStart(2, "0")}</span><span className="chart-play"><AudioLines size={18} /></span></div>
+                      <div className="chart-art-wrap"><Artwork song={song} className="chart-art" size={400} /><span className="chart-rank">{String(index + 1).padStart(2, "0")}</span></div>
                       <span className="chart-title">{song.trackName}</span>
                       <span className="chart-artist">{song.artistName}</span>
                     </button>
@@ -390,7 +423,7 @@ function App() {
             <button className="back-link lyrics-back" type="button" onClick={goBackToSearch}><ArrowLeft size={16} /> Back to results</button>
             <div className="lyrics-layout">
               <aside className="song-aside">
-                <GlassCard className="cover-shadow"><Artwork song={selectedSong} className="cover-art" size={800} /></GlassCard>
+                <div className="cover-shadow"><Artwork song={selectedSong} className="cover-art" size={800} /></div>
                 <div className="song-details">
                   <p className="section-kicker">NOW READING</p>
                   <h1>{selectedSong.trackName}</h1>
