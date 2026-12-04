@@ -127,7 +127,7 @@ function LyricsBody({ lyrics, song }) {
         <div className="fallback-lyrics">{lines.map(line => <p key={line.id}>{line.text}</p>)}</div>
       ) : mode === "plain" && lyrics?.plainLyrics ? (
         <div className="fallback-lyrics plain-lyrics">
-          {lyrics.plainLyrics.split(/\\r?\\n/).map((line, index) => <p key={index}>{line || " "}</p>)}
+          {lyrics.plainLyrics.split(/\r?\n/).map((line, index) => <p key={index}>{line || " "}</p>)}
         </div>
       ) : (
         <div className="lyrics-empty">
