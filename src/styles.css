@@ -5,20 +5,18 @@
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
   color: #1d1d1f; background: #f5f5f7; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;
   --page:#f5f5f7; --surface:rgba(255,255,255,.74); --surface-solid:#fff; --surface-muted:#ececf0;
-  --text:#1d1d1f; --muted:#77777f; --faint:#a2a2aa; --line:rgba(25,25,32,.09); --accent:#9c78d5; --accent-deep:#7854b3;
+  --text:#1d1d1f; --muted:#77777f; --faint:#a2a2aa; --line:rgba(25,25,32,.09); --accent:#0071e3; --accent-deep:#0066cc;
 }
 :root[data-theme="dark"] {
   color-scheme:dark; color:#f5f5f7; background:#101014;
   --page:#101014; --surface:rgba(35,35,42,.72); --surface-solid:#202027; --surface-muted:#292930;
-  --text:#f5f5f7; --muted:#a2a2ab; --faint:#777780; --line:rgba(255,255,255,.1); --accent:#c2a4f2; --accent-deep:#b18be9;
+  --text:#f5f5f7; --muted:#a2a2ab; --faint:#777780; --line:rgba(255,255,255,.1); --accent:#2997ff; --accent-deep:#409cff;
 }
 *{box-sizing:border-box} html{min-width:320px;scroll-behavior:smooth;background:var(--page)} body{margin:0;min-width:320px;min-height:100vh;background:var(--page);color:var(--text);transition:background .35s ease,color .35s ease}
 button,input{font:inherit}button{color:inherit}a{color:inherit;text-decoration:none}
 button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:3px}
 ::selection{background:color-mix(in srgb,var(--accent) 25%,transparent)}
-.app-shell{position:relative;min-height:100vh;overflow:hidden}.ambient{position:absolute;pointer-events:none;z-index:0;filter:blur(90px);opacity:.24;border-radius:999px}
-.ambient-one{width:360px;height:360px;top:90px;left:calc(50% - 540px);background:#d8c1ff}.ambient-two{width:300px;height:300px;top:480px;right:calc(50% - 560px);background:#f4d5e5;opacity:.18}
-:root[data-theme="dark"] .ambient{opacity:.12}
+.app-shell{position:relative;min-height:100vh;overflow:hidden}
 .topbar{position:relative;z-index:5;width:min(1120px,calc(100% - 56px));height:76px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
 .brand,.footer-brand{display:inline-flex;align-items:center;gap:9px;border:0;background:none;padding:0;font-size:17px;font-weight:700;letter-spacing:-.7px;cursor:pointer}.brand-light{font-weight:450;opacity:.58}
 .brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:10px;background:var(--text);color:var(--page)}
@@ -29,7 +27,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid color
 main{position:relative;z-index:1}.home-view,.search-view,.lyrics-view{width:min(1000px,calc(100% - 56px));margin:0 auto}
 .hero{padding:112px 0 82px;text-align:center}.eyebrow{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;font-weight:550;letter-spacing:.02em}
 .eyebrow-dot{width:7px;height:7px;border-radius:50%;background:#a887dc;box-shadow:0 0 0 4px rgba(168,135,220,.13)}
-.hero h1{margin:25px 0 16px;font-size:clamp(48px,7vw,76px);line-height:.99;letter-spacing:-.075em;font-weight:690}.hero h1 span{color:var(--muted);font-weight:520}
+.hero h1{margin:25px 0 16px;font-size:clamp(44px,6vw,64px);line-height:.99;letter-spacing:-.075em;font-weight:690}.hero h1 span{color:var(--muted);font-weight:520}
 .hero-description{max-width:430px;margin:0 auto 30px;color:var(--muted);font-size:15px;line-height:1.65}
 .search-box{display:flex;align-items:center;gap:12px;width:min(620px,100%);height:64px;margin:0 auto;padding:7px 8px 7px 20px;border:1px solid var(--line);border-radius:18px;background:var(--surface);box-shadow:0 12px 40px rgba(30,24,44,.07),inset 0 1px rgba(255,255,255,.5);backdrop-filter:blur(28px) saturate(1.4);transition:border .2s,box-shadow .2s,transform .25s}
 .search-box:focus-within{border-color:color-mix(in srgb,var(--accent) 48%,var(--line));box-shadow:0 14px 44px rgba(90,65,130,.12),0 0 0 4px color-mix(in srgb,var(--accent) 10%,transparent);transform:translateY(-1px)}
@@ -71,7 +69,7 @@ main{position:relative;z-index:1}.home-view,.search-view,.lyrics-view{width:min(
 .cover-art{width:100%;height:100%}.song-details{padding:27px 2px 0}.song-details h1{margin:0;font-size:29px;line-height:1.08;letter-spacing:-.055em;font-weight:680}
 .song-artist-large{margin:8px 0 0;color:var(--muted);font-size:15px}.song-album{margin:8px 0 0;color:var(--faint);font-size:11px}
 .detail-pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:17px}.detail-pills span{padding:6px 9px;border:1px solid var(--line);border-radius:20px;color:var(--muted);font-size:10px}
-.apple-link{margin-top:20px;color:var(--accent-deep);font-size:11px}.lyrics-panel{min-width:0;padding:8px 0 0}
+.apple-link{margin-top:20px;color:var(--accent-deep);font-size:11px}.lyrics-panel{min-width:0;padding:8px 0 0}.lyrics-mode-control{display:flex;justify-content:flex-end;margin:16px 0 0}
 .lyrics-panel-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--line)}
 .lyrics-source{display:inline-flex;align-items:center;gap:6px;color:var(--faint);font-size:10px}.lyrics-source span{width:6px;height:6px;border-radius:50%;background:#83b99a}
 .am-lyrics-wrap{min-height:360px;padding:28px 0}am-lyrics{display:block;width:100%;min-height:420px;--am-lyrics-highlight-color:var(--accent-deep);--highlight-color:var(--accent-deep);--lyplus-font-size-base:27px;--am-lyrics-line-height:1.35;--am-lyrics-line-spacing:22px;--am-lyrics-wide-font-size:34px;--am-lyrics-wide-line-spacing:25px;--am-lyrics-compact-font-size:25px;color:var(--text)}
@@ -102,7 +100,7 @@ main{position:relative;z-index:1}.home-view,.search-view,.lyrics-view{width:min(
 }
 @media(max-width:480px){
   .topbar,.home-view,.search-view,.lyrics-view,.footer{width:calc(100% - 30px)}.top-nav{gap:12px}.top-nav button{font-size:10px}
-  .brand{font-size:15px}.brand-mark{width:27px;height:27px}.hero{padding:75px 0 54px}.hero h1{margin-top:21px;font-size:48px}
+  .brand{font-size:15px}.brand-mark{width:27px;height:27px}.hero{padding:75px 0 54px}.hero h1{margin-top:21px;font-size:44px}
   .search-box{height:58px;padding-left:14px;gap:8px;border-radius:15px}.search-box input{font-size:12px}.search-submit{min-width:74px;height:42px!important}
   .search-hint{font-size:10px}.section-heading{align-items:start}.section-heading h2{font-size:21px}.chart-grid{gap:20px 12px}
   .chart-art-wrap{border-radius:13px}.chart-title{margin-top:9px;font-size:12px}.chart-artist{font-size:10px}
