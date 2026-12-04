@@ -4,6 +4,7 @@ import {
   Music2, Search, Sun, X
 } from "lucide-react";
 import { GlassButton, GlassTabs } from "@/components/liquid-glass";
+import { GlassSearch } from "@/components/liquid-glass/glass-search";
 import {
   artworkUrl, getLyrics, getTopSongs, normalizeSong, readLyricsPayload,
   searchMusic, splitLrc
@@ -356,11 +357,38 @@ function App() {
         {page === "home" && (
           <section className="home-view page-enter">
             <div className="hero">
-              <div className="eyebrow"><span className="eyebrow-dot" /> A quieter way to find your music</div>
               <h1>Find the song.<br /><span>Follow the words.</span></h1>
-              <p className="hero-description">Search the music you love and settle into the lyrics. One song at a time.</p>
-              <SearchBox value={query} onChange={setQuery} onSubmit={submitSearch} busy={searchBusy} />
-              <div className="search-hint"><span>Try a title</span><span className="hint-dot">·</span><span>an artist</span><span className="hint-dot">·</span><span>an album</span></div>
+              <div className="hero-search-wrap">
+                <GlassSearch
+                  label="Search music"
+                  placeholder="Search songs, artists, albums"
+                  className="hero-glass-search w-full"
+                  material="tinted"
+                  limit={8}
+                  empty="No matching music"
+                  onQueryChange={setQuery}
+                  onAction={item => {
+                    setLastQuery(query);
+                    selectSong(JSON.parse(item.value));
+                  }}
+                  layers={[{
+                    value: "music",
+                    label: "Music",
+                    search: async (term, signal) => {
+                      const data = await searchMusic(term, signal);
+                      return (Array.isArray(data?.results) ? data.results : [])
+                        .map(normalizeSong)
+                        .filter(Boolean)
+                        .map(song => ({
+                          value: JSON.stringify(song),
+                          label: song.trackName,
+                          description: song.artistName,
+                          keywords: [song.collectionName].filter(Boolean)
+                        }));
+                    }
+                  }]}
+                />
+              </div>
             </div>
 
             <section className="content-section chart-section">
