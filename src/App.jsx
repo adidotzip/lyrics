@@ -364,8 +364,10 @@ function App() {
     const root = document.documentElement;
     root.dataset.theme = theme;
     root.style.colorScheme = theme;
-    if (manualTheme) localStorage.setItem(THEME_KEY, theme);
-    else localStorage.removeItem(THEME_KEY);
+    try {
+      if (manualTheme) localStorage.setItem(THEME_KEY, theme);
+      else localStorage.removeItem(THEME_KEY);
+    } catch {}
   }, [manualTheme, theme]);
 
   useEffect(() => {
