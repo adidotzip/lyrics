@@ -1,13 +1,12 @@
 <svg
   xmlns="http://www.w3.org/2000/svg"
-  color="#af281a"
-  aria-hidden="true"
   width="48"
   height="48"
   viewBox="0 0 48 48"
-  role="progressbar"
+  role="img"
+  aria-label="Loading"
 >
-  <path fill="currentColor">
+  <path fill="#777780">
     <animate
       attributeName="d"
       dur="5s"
