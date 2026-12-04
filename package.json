@@ -1,19 +1,31 @@
 {
   "name": "adi-lyrics",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": false,
-  "description": "Free, open-source lyrics aggregator API",
+  "description": "Adi Lyrics, a music discovery and lyrics platform powered by the Adi Lyrics API.",
   "type": "module",
-  "engines": {
-    "node": ">=20"
-  },
+  "engines": { "node": ">=20" },
   "scripts": {
-    "dev": "vercel dev",
+    "ui:install": "node scripts/install-liquid-glass.mjs",
+    "dev": "npm run ui:install && vite --host 0.0.0.0",
+    "build": "npm run ui:install && vite build",
+    "preview": "vite preview --host 0.0.0.0",
     "start": "node api/index.js",
     "test": "node --test"
   },
   "license": "MIT",
   "dependencies": {
-    "@libsql/client": "^0.18.0"
+    "@libsql/client": "^0.18.0",
+    "@uimaxbai/am-lyrics": "^1.9.2",
+    "lucide-react": "^0.468.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "shadcn": "^3.0.0",
+    "tailwindcss": "^4.1.0",
+    "vite": "^6.0.5"
   }
 }

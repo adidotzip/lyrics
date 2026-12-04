@@ -1,0 +1,43 @@
+# Adi Lyrics web app
+
+The app turns the existing API into a music discovery and lyrics-reading experience.
+
+## Run locally
+
+Requires Node.js 20 or newer.
+
+```sh
+npm install
+npm run dev
+```
+
+Vite proxies `/api` requests to `https://lyrics.adi.rest`. To use another deployment, set `LYRICS_API_ORIGIN` before running Vite.
+
+## Build
+
+```sh
+npm run build
+npm run preview
+```
+
+Vite writes the static app to `dist`. The Vercel rewrites keep the existing API routes first and send remaining paths to the SPA entry point.
+
+## Live data sources
+
+- `GET /api/music/search?q=...` searches Apple's iTunes music catalog.
+- `GET /api/music/top?type=songs&country=US&limit=12` loads the current Apple chart.
+- `GET /api/lyrics?track=...&artist=...&album=...&duration=...&prefer=word` retrieves lyrics through the existing multi-provider resolver.
+
+No sample songs, placeholder artwork or generated lyrics are bundled. A failed API request produces an explicit error state.
+
+## Lyrics rendering
+
+TTML responses are passed directly to [am-lyrics](https://github.com/binimum/am-lyrics) for word-synced rendering. Actual LRC and plain-text responses use a readable fallback. The renderer's source attribution remains enabled, and its source project is linked in the footer.
+
+## Liquid Glass
+
+The app installs the official Liquid Glass Card and Button components from their shadcn registry during `npm run dev` and `npm run build`. It uses the upstream components rather than recreating their WebGL engine in CSS.
+
+## Existing API
+
+The existing `api/index.js` implementation and its provider logic are unchanged. The API remains the source of truth for music metadata and lyrics.
