@@ -64,33 +64,48 @@ function SongRow({ song: rawSong, onSelect }) {
     </motion.button>
   );
 }
-function SearchBox({ value, onChange, onSelect, compact = false }) {
+function SearchBox({ onChange, onSelect, onSearch, compact = false }) {
   return (
     <div className={`search-box ${compact ? "search-box-compact" : ""}`} role="search">
       <GlassSearch
         label="Search music"
-        placeholder="Song, artist or album"
+        placeholder="Search songs, artists or albums"
         className="w-full"
         material="tinted"
-        limit={8}
+        limit={9}
         empty="No matching music"
         onQueryChange={onChange}
-        onAction={item => onSelect(JSON.parse(item.value))}
+        onAction={item => {
+          const result = JSON.parse(item.value);
+          if (result.kind === "search") onSearch(result.query);
+          else onSelect(result.song);
+        }}
         layers={[{
           value: "music",
           label: "Music",
           search: async (term, signal) => {
-            const data = await searchMusic(term, signal);
-            return (Array.isArray(data?.results) ? data.results : [])
+            const value = term.trim();
+            if (!value) return [];
+            const data = await searchMusic(value, signal);
+            const songs = (Array.isArray(data?.results) ? data.results : [])
               .map(normalizeSong)
               .filter(Boolean)
               .slice(0, 8)
               .map(song => ({
-                value: JSON.stringify(song),
+                value: JSON.stringify({ kind: "song", song }),
                 label: song.trackName,
                 description: song.artistName,
                 keywords: [song.collectionName].filter(Boolean)
               }));
+            return [
+              {
+                value: JSON.stringify({ kind: "search", query: value }),
+                label: `Search all for “${value}”`,
+                description: "View all matching songs",
+                keywords: ["all results", "catalog"]
+              },
+              ...songs
+            ];
           }
         }]}
       />
@@ -376,7 +391,6 @@ function App() {
         <AnimatePresence initial={false}>
         {(searchBusy || lyricsBusy || searchError || lyricsError) && (
           <motion.div className="activity-island" layout initial={{ opacity: 0, y: prefersReducedMotion ? 0 : -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -6 }} transition={motionTransition} role="status" aria-live="polite">
-            <span className={`activity-indicator ${searchBusy || lyricsBusy ? "is-active" : ""} ${searchError || lyricsError ? "is-error" : ""}`} />
             <AnimatePresence mode="wait" initial={false}>
               <motion.span key={lyricsBusy ? "lyrics-loading" : searchBusy ? "search-loading" : searchError ? "search-error" : lyricsError ? "lyrics-error" : lyrics ? "lyrics-ready" : "search-ready"} initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }} transition={motionTransition}>
                 {lyricsBusy ? "Loading lyrics" : searchBusy ? "Searching music" : searchError ? "Search failed" : lyricsError ? "Lyrics unavailable" : lyrics ? "Lyrics ready" : `${results.length} songs found`}
@@ -387,8 +401,7 @@ function App() {
         {page === "home" && (
           <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={motionTransition} className="home-view">
             <div className="hero">
-              <h1>Lyrics for 29.8 million tracks.</h1>
-              <SearchBox value={query} onChange={setQuery} onSelect={selectSong} />
+              <SearchBox onChange={setQuery} onSelect={selectSong} onSearch={term => runSearch(term, true)} />
             </div>
 
             <section className="content-section chart-section">
@@ -420,7 +433,7 @@ function App() {
               <h1>Search results</h1>
               <p className="search-count">{searchBusy ? "Finding your music…" : results.length ? `${results.length} songs for “${lastQuery}”` : `Songs matching “${lastQuery}”`}</p>
             </div>
-            <SearchBox compact value={query} onChange={setQuery} onSelect={selectSong} />
+            <SearchBox compact onChange={() => {}} onSelect={selectSong} onSearch={term => runSearch(term, true)} />
             {searchError && <div className="state-panel state-error"><Disc3 size={24} /><h3>We couldn’t search right now</h3><p>{searchError}</p><button type="button" className="text-action" onClick={() => runSearch(query, false)}>Try again <ArrowUpRight size={14} /></button></div>}
             {searchBusy && results.length === 0 && <div className="song-list">{Array.from({ length: 5 }, (_, index) => <div className="song-skeleton" key={index}><span /><i /><i /></div>)}</div>}
             {!searchBusy && !searchError && results.length === 0 && <div className="state-panel"><Search size={27} /><h3>No songs found</h3><p>Try another spelling, a different artist, or a shorter search.</p></div>}
@@ -458,7 +471,7 @@ function App() {
       </motion.main>
 
       <footer className="footer">
-        <p>Made for the love of music.</p>
+        
         <div className="footer-links"><a href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">Open source</a><a href="https://www.adi.rest/tos" target="_blank" rel="noreferrer">Terms</a><a href="https://www.adi.rest/privacy" target="_blank" rel="noreferrer">Privacy</a><a href="https://github.com/binimum/am-lyrics" target="_blank" rel="noreferrer">Lyrics renderer</a></div>
       </footer>
     </div>

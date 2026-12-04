@@ -36,7 +36,7 @@ TTML responses are passed directly to [am-lyrics](https://github.com/binimum/am-
 
 ## Liquid Glass
 
-The app installs the official Liquid Glass Card and Button components from their shadcn registry during `npm run dev` and `npm run build`. It uses the upstream components rather than recreating their WebGL engine in CSS.
+The app installs the official Liquid Glass component kit and the dedicated Search component registry during `npm run dev` and `npm run build`. Search uses the upstream WebGL2 component and UI SDK keyboard, result-list and accessibility behaviour rather than a CSS imitation. The search field offers live song suggestions and a full-catalog search action.
 
 ## Existing API
 
