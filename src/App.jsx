@@ -67,20 +67,39 @@ function SongRow({ song: rawSong, onSelect, index }) {
   );
 }
 
-function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
+function SearchBox({ value, onChange, onSelect, compact = false }) {
   return (
-    <form className={`search-box ${compact ? "search-box-compact" : ""}`} onSubmit={onSubmit} role="search">
-      <Search size={19} className="search-icon" aria-hidden="true" />
-      <input type="search" value={value} onChange={event => onChange(event.target.value)}
-        placeholder="Search songs, artists, albums..." aria-label="Search songs, artists, and albums" autoComplete="off" />
-      {value && <button className="clear-search" type="button" onClick={() => onChange("")} aria-label="Clear search"><X size={16} /></button>}
-      <GlassButton type="submit" size="lg" material="tinted" className="search-submit" disabled={busy || !value.trim()}>
-        {busy ? <span className="button-spinner" /> : "Search"}
-      </GlassButton>
-    </form>
+    <div className={`search-box ${compact ? "search-box-compact" : ""}`} role="search">
+      <GlassSearch
+        label="Search music"
+        placeholder="Song, artist or album"
+        className="w-full"
+        material="tinted"
+        limit={8}
+        empty="No matching music"
+        onQueryChange={onChange}
+        onAction={item => onSelect(JSON.parse(item.value))}
+        layers={[{
+          value: "music",
+          label: "Music",
+          search: async (term, signal) => {
+            const data = await searchMusic(term, signal);
+            return (Array.isArray(data?.results) ? data.results : [])
+              .map(normalizeSong)
+              .filter(Boolean)
+              .slice(0, 8)
+              .map(song => ({
+                value: JSON.stringify(song),
+                label: song.trackName,
+                description: song.artistName,
+                keywords: [song.collectionName].filter(Boolean)
+              }));
+          }
+        }]}
+      />
+    </div>
   );
 }
-
 function LyricsBody({ lyrics, song }) {
   const elementRef = useRef(null);
   const lines = useMemo(() => splitLrc(lyrics?.syncedLyrics), [lyrics?.syncedLyrics]);
@@ -371,44 +390,13 @@ function App() {
         {page === "home" && (
           <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={motionTransition} className="home-view">
             <div className="hero">
-              <h1>Every song has<br /><span>a story to tell.</span></h1>
-              <p className="hero-description">Find the words behind the music.</p>
-              <div className="hero-search-wrap">
-                <GlassSearch
-                  label="Search music"
-                  placeholder="Search songs, artists, albums"
-                  className="hero-glass-search w-full"
-                  material="tinted"
-                  limit={8}
-                  empty="No matching music"
-                  onQueryChange={setQuery}
-                  onAction={item => {
-                    setLastQuery(query);
-                    selectSong(JSON.parse(item.value));
-                  }}
-                  layers={[{
-                    value: "music",
-                    label: "Music",
-                    search: async (term, signal) => {
-                      const data = await searchMusic(term, signal);
-                      return (Array.isArray(data?.results) ? data.results : [])
-                        .map(normalizeSong)
-                        .filter(Boolean)
-                        .map(song => ({
-                          value: JSON.stringify(song),
-                          label: song.trackName,
-                          description: song.artistName,
-                          keywords: [song.collectionName].filter(Boolean)
-                        }));
-                    }
-                  }]}
-                />
-              </div>
+              <h1>Lyrics for 29.8 million tracks.</h1>
+              <SearchBox value={query} onChange={setQuery} onSelect={selectSong} />
             </div>
 
             <section className="content-section chart-section">
               <div className="section-heading">
-                <div><p className="section-kicker">DISCOVER</p><h2>Popular right now</h2></div>
+                <div><h2>Selected</h2></div>
               </div>
               {topLoading ? (
                 <div className="skeleton-grid" aria-label="Loading music charts">
@@ -417,24 +405,13 @@ function App() {
               ) : topSongs.length === 0 ? (
                 <div className="state-panel chart-empty"><Disc3 size={24} /><h3>Charts are unavailable</h3><p>{topError || "Apple Music did not return chart entries right now."}</p></div>
               ) : (
-                <div className="chart-grid">
-                  {topAsSongs.slice(0, 8).map((song, index) => (
-                    <button className="chart-card" type="button" key={song.trackId || `${song.trackName}-${index}`} onClick={() => selectSong(song)}>
-                      <div className="chart-art-wrap"><Artwork song={song} className="chart-art" size={400} /><span className="chart-rank">{String(index + 1).padStart(2, "0")}</span></div>
-                      <span className="chart-title">{song.trackName}</span>
-                      <span className="chart-artist">{song.artistName}</span>
-                    </button>
-                  ))}
+                <div className="song-list featured-song-list">
+                  {topAsSongs.slice(0, 8).map((song, index) => <SongRow key={song.trackId || `${song.trackName}-${index}`} song={song} index={index} onSelect={selectSong} />)}
                 </div>
               )}
             </section>
 
-            {recent.length > 0 && (
-              <section className="content-section recent-section" id="recent">
-                <div className="section-heading"><div><p className="section-kicker">PICK UP WHERE YOU LEFT OFF</p><h2>Recently explored</h2></div></div>
-                <div className="song-list">{recent.slice(0, 5).map((song, index) => <SongRow key={song.trackId || song.trackName} song={song} index={index} onSelect={selectSong} />)}</div>
-              </section>
-            )}
+
           </motion.section>
         )}
 
@@ -446,41 +423,37 @@ function App() {
               <h1>Search results</h1>
               <p className="search-count">{searchBusy ? "Finding your music…" : results.length ? `${results.length} songs for “${lastQuery}”` : `Songs matching “${lastQuery}”`}</p>
             </div>
-            <SearchBox compact value={query} onChange={setQuery} onSubmit={submitSearch} busy={searchBusy} />
+            <SearchBox compact value={query} onChange={setQuery} onSelect={selectSong} />
             {searchError && <div className="state-panel state-error"><Disc3 size={24} /><h3>We couldn’t search right now</h3><p>{searchError}</p><button type="button" className="text-action" onClick={() => runSearch(query, false)}>Try again <ArrowUpRight size={14} /></button></div>}
             {searchBusy && results.length === 0 && <div className="song-list">{Array.from({ length: 5 }, (_, index) => <div className="song-skeleton" key={index}><span /><i /><i /></div>)}</div>}
             {!searchBusy && !searchError && results.length === 0 && <div className="state-panel"><Search size={27} /><h3>No songs found</h3><p>Try another spelling, a different artist, or a shorter search.</p></div>}
             {results.length > 0 && (
               <div className="results-panel">
-                <div className="results-label"><span>SONG</span><span>ALBUM</span><span>TIME</span></div>
+                
                 <div className="song-list">{results.map((song, index) => <SongRow key={song.trackId || `${song.trackName}-${index}`} song={song} index={index} onSelect={selectSong} />)}</div>
               </div>
             )}
-            <p className="powered-note">Search results and artwork are provided by Apple’s iTunes catalog.</p>
+            
           </motion.section>
         )}
 
         {page === "lyrics" && selectedSong && (
           <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={motionTransition} className="lyrics-view">
             <button className="back-link lyrics-back" type="button" onClick={goBackToSearch}><ArrowLeft size={16} /> Back to results</button>
-            <div className="lyrics-reading">
-              <div className="lyrics-song-heading">
-                <Artwork song={selectedSong} className="lyrics-cover" size={200} />
-                <div className="lyrics-song-copy">
-                  <p className="section-kicker">NOW READING</p>
+            <div className="lyrics-layout">
+              <aside className="song-aside">
+                <div className="cover-shadow"><Artwork song={selectedSong} className="cover-art" size={800} /></div>
+                <div className="song-details">
                   <h1>{selectedSong.trackName}</h1>
                   <p className="song-artist-large">{selectedSong.artistName}</p>
-                  <p className="song-album">{selectedSong.collectionName || "Album information unavailable"}{formatDate(selectedSong.releaseDate) ? ` · ${formatDate(selectedSong.releaseDate)}` : ""}</p>
                 </div>
-                {selectedSong.trackViewUrl && <a className="apple-link" href={selectedSong.trackViewUrl} target="_blank" rel="noreferrer">Apple Music <ArrowUpRight size={14} /></a>}
-              </div>
+              </aside>
               <section className="lyrics-panel" aria-label="Song lyrics">
-                <div className="lyrics-panel-heading"><h2>Lyrics</h2><span className="lyrics-source"><span /> {lyrics?.provider || "Lyrics source"}</span></div>
                 {lyricsBusy && <div className="lyrics-loading"><span className="loader-orbit"><i /></span><p>Finding the words…</p></div>}
                 {!lyricsBusy && lyricsError && <div className="state-panel state-error"><AudioLines size={28} /><h3>Lyrics unavailable</h3><p>{lyricsError}</p><button type="button" className="text-action" onClick={() => selectSong(selectedSong)}>Try again <ArrowUpRight size={14} /></button></div>}
                 {!lyricsBusy && !lyricsError && lyrics && <LyricsBody lyrics={lyrics} song={selectedSong} />}
-                <p className="lyrics-attribution">Lyrics are provided by their respective sources and rights holders. Please respect each provider’s terms.</p>
               </section>
+              <div className="lyric-rail" aria-hidden="true">{Array.from({ length: 34 }, (_, index) => <span key={index} />)}</div>
             </div>
           </motion.section>
         )}
