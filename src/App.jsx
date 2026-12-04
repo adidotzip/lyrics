@@ -76,9 +76,13 @@ function SearchBox({ onChange, onSelect, onSearch, compact = false }) {
         empty="No matching music"
         onQueryChange={onChange}
         onAction={item => {
-          const result = JSON.parse(item.value);
-          if (result.kind === "search") onSearch(result.query);
-          else onSelect(result.song);
+          try {
+            const result = JSON.parse(item.value);
+            if (result.kind === "search") return onSearch(result.query);
+            if (result.kind === "song") return onSelect(result.song);
+          } catch (error) {
+            console.error("Could not open the selected music result.", error);
+          }
         }}
         layers={[{
           value: "music",
@@ -369,10 +373,6 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <button type="button" className="brand" onClick={goHome} aria-label="Lyrics home">lyrics<span>.</span></button>
-        <nav className="top-nav" aria-label="Main navigation">
-          <button type="button" className={page === "home" ? "nav-active" : ""} onClick={goHome}>Discover</button>
-          {recent.length > 0 && <button type="button" onClick={() => { setPage("home"); document.getElementById("recent")?.scrollIntoView({ behavior: "smooth" }); }}>Recently explored</button>}
-        </nav>
         <div className="top-actions">
           <GlassButton
             size="md"
@@ -392,7 +392,8 @@ function App() {
         {(searchBusy || lyricsBusy || searchError || lyricsError) && (
           <motion.div className="activity-island" layout initial={{ opacity: 0, y: prefersReducedMotion ? 0 : -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -6 }} transition={motionTransition} role="status" aria-live="polite">
             <AnimatePresence mode="wait" initial={false}>
-              <motion.span key={lyricsBusy ? "lyrics-loading" : searchBusy ? "search-loading" : searchError ? "search-error" : lyricsError ? "lyrics-error" : lyrics ? "lyrics-ready" : "search-ready"} initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }} transition={motionTransition}>
+              <motion.span className="activity-message" key={lyricsBusy ? "lyrics-loading" : searchBusy ? "search-loading" : searchError ? "search-error" : lyricsError ? "lyrics-error" : lyrics ? "lyrics-ready" : "search-ready"} initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }} transition={motionTransition}>
+                {(lyricsBusy || searchBusy) && <img className="activity-loader" src="/loading.svg" alt="" />}
                 {lyricsBusy ? "Loading lyrics" : searchBusy ? "Searching music" : searchError ? "Search failed" : lyricsError ? "Lyrics unavailable" : lyrics ? "Lyrics ready" : `${results.length} songs found`}
               </motion.span>
             </AnimatePresence>
@@ -409,8 +410,8 @@ function App() {
                 <div><h2>Selected</h2></div>
               </div>
               {topLoading ? (
-                <div className="skeleton-grid" aria-label="Loading music charts">
-                  {Array.from({ length: 6 }, (_, index) => <div className="skeleton-card" key={index}><span /><i /><i /></div>)}
+                <div className="loading-state" role="status" aria-label="Loading selected music">
+                  <img src="/loading.svg" alt="" />
                 </div>
               ) : topSongs.length === 0 ? (
                 <div className="state-panel chart-empty"><Disc3 size={24} /><h3>Charts are unavailable</h3><p>{topError || "Apple Music did not return chart entries right now."}</p></div>
@@ -435,7 +436,7 @@ function App() {
             </div>
             <SearchBox compact onChange={() => {}} onSelect={selectSong} onSearch={term => runSearch(term, true)} />
             {searchError && <div className="state-panel state-error"><Disc3 size={24} /><h3>We couldn’t search right now</h3><p>{searchError}</p><button type="button" className="text-action" onClick={() => runSearch(query, false)}>Try again <ArrowUpRight size={14} /></button></div>}
-            {searchBusy && results.length === 0 && <div className="song-list">{Array.from({ length: 5 }, (_, index) => <div className="song-skeleton" key={index}><span /><i /><i /></div>)}</div>}
+            {searchBusy && results.length === 0 && <div className="loading-state search-loading-state" role="status" aria-label="Searching music"><img src="/loading.svg" alt="" /></div>}
             {!searchBusy && !searchError && results.length === 0 && <div className="state-panel"><Search size={27} /><h3>No songs found</h3><p>Try another spelling, a different artist, or a shorter search.</p></div>}
             {results.length > 0 && (
               <div className="results-panel">
@@ -459,7 +460,7 @@ function App() {
                 </div>
               </aside>
               <section className="lyrics-panel" aria-label="Song lyrics">
-                {lyricsBusy && <div className="lyrics-loading"><span className="loader-orbit"><i /></span><p>Finding the words…</p></div>}
+                {lyricsBusy && <div className="lyrics-loading" role="status"><img src="/loading.svg" alt="" /><p>Finding the words…</p></div>}
                 {!lyricsBusy && lyricsError && <div className="state-panel state-error"><AudioLines size={28} /><h3>Lyrics unavailable</h3><p>{lyricsError}</p><button type="button" className="text-action" onClick={() => selectSong(selectedSong)}>Try again <ArrowUpRight size={14} /></button></div>}
                 {!lyricsBusy && !lyricsError && lyrics && <LyricsBody lyrics={lyrics} song={selectedSong} />}
               </section>
