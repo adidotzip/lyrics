@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft, ArrowUpRight, AudioLines, ChevronRight, Disc3, Moon,
   Music2, Search, Sun, X
@@ -51,8 +51,10 @@ function Artwork({ song, className = "", size = 600 }) {
 
 function SongRow({ song: rawSong, onSelect, index }) {
   const song = normalizeSong(rawSong);
+  const prefersReducedMotion = useReducedMotion();
+  const rowTransition = prefersReducedMotion ? { duration: 0.01 } : spring;
   return (
-    <button className="song-row" onClick={() => onSelect(song)} type="button">
+    <motion.button layout initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -5 }} transition={rowTransition} className="song-row" onClick={() => onSelect(song)} type="button">
       <span className="song-index">{index != null ? String(index + 1).padStart(2, "0") : <Music2 size={16} />}</span>
       <Artwork song={song} className="row-artwork" size={200} />
       <span className="song-copy">
@@ -61,7 +63,7 @@ function SongRow({ song: rawSong, onSelect, index }) {
       </span>
       <span className="song-meta">{formatDuration(song.trackTimeMillis)}</span>
       <ChevronRight className="row-chevron" size={17} />
-    </button>
+    </motion.button>
   );
 }
 
@@ -142,6 +144,8 @@ function LyricsBody({ lyrics, song }) {
 }
 
 function App() {
+  const prefersReducedMotion = useReducedMotion();
+  const motionTransition = prefersReducedMotion ? { duration: 0.01 } : spring;
   const [theme, setTheme] = useState(getInitialTheme);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -351,16 +355,20 @@ function App() {
         </div>
       </header>
 
-      <motion.main layout transition={spring}>
+      <motion.main layout transition={motionTransition}>
         <AnimatePresence initial={false}>
-        {(searchBusy || lyricsBusy || (page === "search" && results.length > 0)) && (
-          <motion.div className="activity-island" layout initial={{ opacity: 0, y: -12, scale: .94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: .96 }} transition={spring} role="status" aria-live="polite">
-            <span className={`activity-indicator ${searchBusy || lyricsBusy ? "is-active" : ""}`} />
-            <span>{lyricsBusy ? "Finding lyrics" : searchBusy ? "Searching music" : `${results.length} songs found`}</span>
+        {(searchBusy || lyricsBusy || (page === "search" && (searchError || results.length > 0)) || (page === "lyrics" && (lyricsError || lyrics))) && (
+          <motion.div className="activity-island" layout initial={{ opacity: 0, y: prefersReducedMotion ? 0 : -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -6 }} transition={motionTransition} role="status" aria-live="polite">
+            <span className={`activity-indicator ${searchBusy || lyricsBusy ? "is-active" : ""} ${searchError || lyricsError ? "is-error" : ""}`} />
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span key={lyricsBusy ? "lyrics-loading" : searchBusy ? "search-loading" : searchError ? "search-error" : lyricsError ? "lyrics-error" : lyrics ? "lyrics-ready" : "search-ready"} initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: prefersReducedMotion ? 0 : -4 }} transition={motionTransition}>
+                {lyricsBusy ? "Loading lyrics" : searchBusy ? "Searching music" : searchError ? "Search failed" : lyricsError ? "Lyrics unavailable" : lyrics ? "Lyrics ready" : `${results.length} songs found`}
+              </motion.span>
+            </AnimatePresence>
           </motion.div>
         )}
         {page === "home" && (
-          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring} className="home-view">
+          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={motionTransition} className="home-view">
             <div className="hero">
               <h1>Find the song.<br /><span>Follow the words.</span></h1>
               <div className="hero-search-wrap">
@@ -430,7 +438,7 @@ function App() {
         )}
 
         {page === "search" && (
-          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring} className="search-view">
+          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={motionTransition} className="search-view">
             <div className="search-page-heading">
               <button className="back-link" type="button" onClick={goHome}><ArrowLeft size={16} /> Discover</button>
               <p className="section-kicker">MUSIC CATALOG</p>
@@ -452,7 +460,7 @@ function App() {
         )}
 
         {page === "lyrics" && selectedSong && (
-          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring} className="lyrics-view">
+          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={motionTransition} className="lyrics-view">
             <button className="back-link lyrics-back" type="button" onClick={goBackToSearch}><ArrowLeft size={16} /> Back to results</button>
             <div className="lyrics-layout">
               <aside className="song-aside">
