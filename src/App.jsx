@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft, ArrowUpRight, AudioLines, ChevronRight, Disc3, Moon,
   Music2, Search, Sun, X
@@ -12,6 +13,7 @@ import {
 
 const RECENT_KEY = "adi-lyrics-recent-v1";
 const THEME_KEY = "adi-lyrics-theme-v1";
+const spring = { type: "spring", stiffness: 360, damping: 33, bounce: 0 };
 
 function getInitialTheme() {
   try {
@@ -349,9 +351,16 @@ function App() {
         </div>
       </header>
 
-      <main>
+      <motion.main layout transition={spring}>
+        <AnimatePresence mode="wait" initial={false}>
+        {(searchBusy || lyricsBusy || (page === "search" && results.length > 0)) && (
+          <motion.div className="activity-island" layout initial={{ opacity: 0, y: -12, scale: .94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: .96 }} transition={spring} role="status" aria-live="polite">
+            <span className={`activity-indicator ${searchBusy || lyricsBusy ? "is-active" : ""}`} />
+            <span>{lyricsBusy ? "Finding lyrics" : searchBusy ? "Searching music" : `${results.length} songs found`}</span>
+          </motion.div>
+        )}
         {page === "home" && (
-          <section className="home-view page-enter">
+          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring} className="home-view">
             <div className="hero">
               <h1>Find the song.<br /><span>Follow the words.</span></h1>
               <div className="hero-search-wrap">
@@ -417,11 +426,11 @@ function App() {
                 <div className="song-list">{recent.slice(0, 5).map((song, index) => <SongRow key={song.trackId || song.trackName} song={song} index={index} onSelect={selectSong} />)}</div>
               </section>
             )}
-          </section>
+          </motion.section>
         )}
 
         {page === "search" && (
-          <section className="search-view page-enter">
+          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring} className="search-view">
             <div className="search-page-heading">
               <button className="back-link" type="button" onClick={goHome}><ArrowLeft size={16} /> Discover</button>
               <p className="section-kicker">MUSIC CATALOG</p>
@@ -439,11 +448,11 @@ function App() {
               </div>
             )}
             <p className="powered-note">Search results and artwork are provided by Apple’s iTunes catalog.</p>
-          </section>
+          </motion.section>
         )}
 
         {page === "lyrics" && selectedSong && (
-          <section className="lyrics-view page-enter">
+          <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring} className="lyrics-view">
             <button className="back-link lyrics-back" type="button" onClick={goBackToSearch}><ArrowLeft size={16} /> Back to results</button>
             <div className="lyrics-layout">
               <aside className="song-aside">
@@ -468,9 +477,10 @@ function App() {
                 <p className="lyrics-attribution">Lyrics are provided by their respective sources and rights holders. Please respect each provider’s terms.</p>
               </section>
             </div>
-          </section>
+          </motion.section>
         )}
-      </main>
+        </AnimatePresence>
+      </motion.main>
 
       <footer className="footer">
         <p>Made for the love of music.</p>
