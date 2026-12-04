@@ -238,3 +238,29 @@ am-lyrics {
 @media (prefers-reduced-motion: reduce) {
   .page-enter { animation: none; }
 }
+
+/* Let GlassSearch own its glass surface and expanding result panel. */
+.search-box {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.search-box:focus-within {
+  border: 0;
+  box-shadow: none;
+  transform: none;
+}
+.search-box > * { max-width: none; }
+.search-box input {
+  min-width: 0;
+}
+.search-busy-indicator { display: none; }
