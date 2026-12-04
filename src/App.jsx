@@ -80,8 +80,8 @@ function LyricsBody({ lyrics, song }) {
   const elementRef = useRef(null);
   const lines = useMemo(() => splitLrc(lyrics?.syncedLyrics), [lyrics?.syncedLyrics]);
   const modes = useMemo(() => [
-    ...(lyrics?.ttml ? [{ value: "timed", label: "Word sync" }] : []),
-    ...(lyrics?.syncedLyrics ? [{ value: "line", label: "Line sync" }] : []),
+    ...(lyrics?.ttml ? [{ value: "timed", label: lyrics.syncLevel === "line" ? "Line sync" : "Word sync" }] : []),
+    ...(lyrics?.syncedLyrics && lyrics?.syncLevel !== "line" ? [{ value: "line", label: "Line sync" }] : []),
     ...(lyrics?.plainLyrics ? [{ value: "plain", label: "Plain" }] : [])
   ], [lyrics]);
   const [mode, setMode] = useState(() => lyrics?.ttml ? "timed" : lyrics?.syncedLyrics ? "line" : "plain");
