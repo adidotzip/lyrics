@@ -352,7 +352,7 @@ function App() {
       </header>
 
       <motion.main layout transition={spring}>
-        <AnimatePresence mode="wait" initial={false}>
+        <AnimatePresence initial={false}>
         {(searchBusy || lyricsBusy || (page === "search" && results.length > 0)) && (
           <motion.div className="activity-island" layout initial={{ opacity: 0, y: -12, scale: .94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: .96 }} transition={spring} role="status" aria-live="polite">
             <span className={`activity-indicator ${searchBusy || lyricsBusy ? "is-active" : ""}`} />
