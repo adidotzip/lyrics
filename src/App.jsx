@@ -331,10 +331,6 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="brand" type="button" onClick={goHome} aria-label="Adi Lyrics home">
-          <span className="brand-mark"><AudioLines size={18} strokeWidth={2.2} /></span>
-          <span>adi<span className="brand-light">lyrics</span></span>
-        </button>
         <nav className="top-nav" aria-label="Main navigation">
           <button type="button" className={page === "home" ? "nav-active" : ""} onClick={goHome}>Discover</button>
           {recent.length > 0 && <button type="button" onClick={() => { setPage("home"); document.getElementById("recent")?.scrollIntoView({ behavior: "smooth" }); }}>Recently explored</button>}
@@ -465,7 +461,7 @@ function App() {
                 </div>
               </aside>
               <section className="lyrics-panel" aria-label="Song lyrics">
-                <div className="lyrics-panel-heading"><div><p className="section-kicker">THE WORDS</p><h2>Lyrics</h2></div><span className="lyrics-source"><span /> {lyrics?.provider || "Adi Lyrics"}</span></div>
+                <div className="lyrics-panel-heading"><div><p className="section-kicker">THE WORDS</p><h2>Lyrics</h2></div><span className="lyrics-source"><span /> {lyrics?.provider || "Lyrics source"}</span></div>
                 {lyricsBusy && <div className="lyrics-loading"><span className="loader-orbit"><i /></span><p>Finding the words…</p></div>}
                 {!lyricsBusy && lyricsError && <div className="state-panel state-error"><AudioLines size={28} /><h3>Lyrics unavailable</h3><p>{lyricsError}</p><button type="button" className="text-action" onClick={() => selectSong(selectedSong)}>Try again <ArrowUpRight size={14} /></button></div>}
                 {!lyricsBusy && !lyricsError && lyrics && <LyricsBody lyrics={lyrics} song={selectedSong} />}
@@ -477,7 +473,6 @@ function App() {
       </main>
 
       <footer className="footer">
-        <div className="footer-brand"><span className="brand-mark"><AudioLines size={15} /></span><span>adi<span className="brand-light">lyrics</span></span></div>
         <p>Made for the love of music.</p>
         <div className="footer-links"><a href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">Open source</a><a href="https://www.adi.rest/tos" target="_blank" rel="noreferrer">Terms</a><a href="https://www.adi.rest/privacy" target="_blank" rel="noreferrer">Privacy</a><a href="https://github.com/binimum/am-lyrics" target="_blank" rel="noreferrer">Lyrics renderer</a></div>
       </footer>
