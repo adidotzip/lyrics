@@ -61,21 +61,27 @@ function SongRow({ song: rawSong, onSelect, index }) {
   );
 }
 
-function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
+function SearchBox({ value, onChange, onSelect, compact = false }) {
+  const songsByKey = useRef(new Map());
   const layers = useMemo(() => [{
     value: "tracks",
     label: "Songs",
     icon: <Music2 size={16} />,
     search: async (term, signal) => {
       const data = await searchMusic(term, signal);
-      return (Array.isArray(data?.results) ? data.results : []).slice(0, 8).map(raw => {
-        const song = normalizeSong(raw);
-        return {
-          value: song.trackId ? String(song.trackId) : song.trackName,
-          label: song.trackName,
-          description: song.artistName
-        };
+      const songs = (Array.isArray(data?.results) ? data.results : [])
+        .map(normalizeSong)
+        .filter(Boolean)
+        .slice(0, 8);
+      songs.forEach(song => {
+        const key = song.trackId ? String(song.trackId) : `${song.trackName}::${song.artistName}`;
+        songsByKey.current.set(key, song);
       });
+      return songs.map(song => ({
+        value: song.trackId ? String(song.trackId) : `${song.trackName}::${song.artistName}`,
+        label: song.trackName,
+        description: song.artistName
+      }));
     }
   }], []);
   return (
@@ -87,14 +93,15 @@ function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
         material="tinted"
         layers={layers}
         onQueryChange={onChange}
-        onAction={(item) => { onChange(item.label); onSubmit({ preventDefault() {} }); }}
+        onAction={item => {
+          const song = songsByKey.current.get(item.value);
+          if (song) onSelect(song);
+        }}
         empty="No matching songs"
       />
-      {busy && <span className="search-busy-indicator" aria-label="Searching" />}
     </div>
   );
 }
-
 function LyricsBody({ lyrics, song }) {
   const elementRef = useRef(null);
   const lines = useMemo(() => splitLrc(lyrics?.syncedLyrics), [lyrics?.syncedLyrics]);
@@ -376,7 +383,7 @@ function App() {
           <section className="home-view page-enter">
             <div className="hero">
               <h1>Lyrics for 29.8 million tracks.</h1>
-              <SearchBox value={query} onChange={setQuery} onSubmit={submitSearch} busy={searchBusy} />
+              <SearchBox value={query} onChange={setQuery} onSelect={selectSong} />
             </div>
 
             <section className="content-section chart-section">
@@ -413,7 +420,7 @@ function App() {
               <h1>Search results</h1>
               <p className="search-count">{searchBusy ? "Finding your music…" : results.length ? `${results.length} songs for “${lastQuery}”` : `Songs matching “${lastQuery}”`}</p>
             </div>
-            <SearchBox compact value={query} onChange={setQuery} onSubmit={submitSearch} busy={searchBusy} />
+            <SearchBox compact value={query} onChange={setQuery} onSelect={selectSong} />
             {searchError && <div className="state-panel state-error"><Disc3 size={24} /><h3>We couldn’t search right now</h3><p>{searchError}</p><button type="button" className="text-action" onClick={() => runSearch(query, false)}>Try again <ArrowUpRight size={14} /></button></div>}
             {searchBusy && results.length === 0 && <div className="song-list">{Array.from({ length: 5 }, (_, index) => <div className="song-skeleton" key={index}><span /><i /><i /></div>)}</div>}
             {!searchBusy && !searchError && results.length === 0 && <div className="state-panel"><Search size={27} /><h3>No songs found</h3><p>Try another spelling, a different artist, or a shorter search.</p></div>}
