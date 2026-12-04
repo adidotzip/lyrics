@@ -69,7 +69,7 @@ function SearchBox({ value, onChange, onSubmit, busy, compact = false }) {
       <input type="search" value={value} onChange={event => onChange(event.target.value)}
         placeholder="Search songs, artists, albums..." aria-label="Search songs, artists, and albums" autoComplete="off" />
       {value && <button className="clear-search" type="button" onClick={() => onChange("")} aria-label="Clear search"><X size={16} /></button>}
-      <GlassButton type="submit" size="md" material="tinted" className="search-submit" disabled={busy || !value.trim()}>
+      <GlassButton type="submit" size="lg" material="tinted" className="search-submit" disabled={busy || !value.trim()}>
         {busy ? <span className="button-spinner" /> : "Search"}
       </GlassButton>
     </form>
