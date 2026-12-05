@@ -23,6 +23,13 @@ The Vite app uses the existing API endpoints for Apple catalog search, current c
 ---
 **Please see: https://www.adi.rest/tos && https://www.adi.rest/privacy**
 (This API does not collect personal data about the applications using instead it stores the fetched lyrics in a DB; If you have any issues about your API being using in the project please contact me `im.adityasingh@icloud.com`)
+
+## Turso caching
+
+The deployed website and public API share the same server-side Turso cache. Successful lyrics responses are stored by song identity and requested format, so a song opened on the website is cached for later API callers too. Popular Apple Music chart responses are cached for 20 minutes. Cache hits include `cached: true` and an `x-lyrics-cache: HIT` or `x-music-chart-cache: HIT` response header.
+
+Set the existing Vercel environment variable `T` to the Turso database auth token. The database URL is configured in `api/cache.js`. If Turso is unavailable or not configured, requests continue through the normal provider/catalog flow without caching.
+
 ## Lyrics providers
 
 The API checks multiple sources, including:
