@@ -1,12 +1,10 @@
-
-
-https://github.com/user-attachments/assets/303dcc27-ad83-4d56-988e-97ffb64799a2
-
 # Adi Lyrics
 
 Adi Lyrics is my lyrics API. It searches different lyrics providers and returns one result in a consistent format, so apps using it don't have to handle every provider separately.
 
 API: https://lyrics.adi.rest/
+
+https://github.com/user-attachments/assets/303dcc27-ad83-4d56-988e-97ffb64799a2
 
 ## Web app
 
