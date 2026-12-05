@@ -647,3 +647,221 @@ button, input, [role="combobox"], [role="option"], [role="tab"] {
   .song-row { border-radius: var(--radius-card); }
   .cover-shadow { border-radius: 21px; }
 }
+
+
+/* Responsive reliability fixes. These rules preserve the existing visual design. */
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+}
+
+body {
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+.app-shell,
+main,
+.home-view,
+.search-view,
+.lyrics-view,
+.lyrics-layout,
+.lyrics-panel,
+.song-aside,
+.search-box,
+.search-box > :first-child {
+  min-width: 0;
+}
+
+.app-shell {
+  width: 100%;
+  overflow-x: clip;
+}
+
+img,
+canvas,
+video,
+svg {
+  max-width: 100%;
+}
+
+.song-title,
+.song-subtitle,
+.song-details h1,
+.song-artist-large,
+.song-album,
+.lyrics-panel,
+.fallback-lyrics,
+.plain-lyrics,
+am-lyrics {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+@media (max-width: 760px) {
+  .search-box {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .search-box > :first-child {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .search-box > .search-submit {
+    flex: 0 0 48px;
+  }
+
+  .lyrics-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .song-aside {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .lyrics-panel {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .lyrics-panel-heading {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .am-lyrics-wrap,
+  .fallback-lyrics {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  am-lyrics {
+    max-width: 100%;
+    --lyplus-font-size-base: 24px;
+    --am-lyrics-wide-font-size: 26px;
+  }
+
+  .footer {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar,
+  .footer,
+  .home-view,
+  .search-view,
+  .lyrics-view {
+    width: calc(100% - 30px);
+  }
+
+  .hero,
+  .search-view,
+  .lyrics-view {
+    min-width: 0;
+  }
+
+  .search-box {
+    gap: 8px;
+  }
+
+  .song-row {
+    min-width: 0;
+  }
+
+  .song-copy {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .song-meta {
+    max-width: 48px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lyrics-panel {
+    padding: 16px;
+  }
+
+  .lyrics-panel-heading {
+    gap: 10px;
+  }
+
+  .am-lyrics-wrap {
+    padding: 16px 0 24px;
+  }
+
+  am-lyrics {
+    --lyplus-font-size-base: 21px;
+    --am-lyrics-line-spacing: 15px;
+    --am-lyrics-wide-font-size: 23px;
+    --am-lyrics-wide-line-spacing: 17px;
+  }
+
+  .fallback-lyrics {
+    padding: 16px 0 22px;
+  }
+
+  .fallback-lyrics p,
+  .lyric-line {
+    font-size: clamp(18px, 5.2vw, 20px);
+  }
+
+  .footer {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@media (max-width: 360px) {
+  .song-aside {
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .cover-shadow {
+    width: 76px;
+  }
+
+  .song-details h1 {
+    font-size: 18px;
+  }
+
+  .song-meta,
+  .row-chevron {
+    display: none;
+  }
+
+  .lyrics-panel {
+    padding: 14px;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .hero {
+    padding-top: 34px;
+    padding-bottom: 30px;
+  }
+
+  .lyrics-view,
+  .search-view {
+    padding-top: 20px;
+    padding-bottom: 36px;
+  }
+
+  .song-aside {
+    position: static;
+  }
+}
+
+@supports (height: 100dvh) {
+  .app-shell {
+    min-height: 100dvh;
+  }
+}
