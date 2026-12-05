@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { createPortal } from "react-dom";
 import Kawarp from "@kawarp/react";
 import { GlassButton, GlassTabs } from "@/components/liquid-glass";
+import {
+  GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem,
+  GlassDropdownMenuSeparator, GlassDropdownMenuTrigger
+} from "@/components/liquid-glass/glass-dropdown-menu";
 import { GlassSearch } from "@/components/liquid-glass/glass-search";
 import {
   artworkUrl, getAlbumTracks, getArtistAlbums, getLyrics, getTopSongs,
@@ -11,6 +16,27 @@ import { dedupeRecentSongs } from "@/lib/recent";
 
 const RECENT_KEY = "adi-lyrics-recent-v1";
 const smoothTransition = { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] };
+
+function getDevicePerformanceProfile() {
+  if (typeof navigator === "undefined") {
+    return { lowPerformance: false, animateBackdrop: true, blurPasses: 4, lyricsUpdateInterval: 150 };
+  }
+
+  const cores = navigator.hardwareConcurrency || 0;
+  const memory = navigator.deviceMemory || 0;
+  const connection = navigator.connection;
+  const dataConstrained = connection?.saveData ||
+    /^(slow-2g|2g|3g)$/.test(connection?.effectiveType || "");
+  const lowPerformance = dataConstrained || (cores > 0 && cores <= 4) || (memory > 0 && memory <= 2);
+  const highPerformance = !dataConstrained && cores >= 8 && memory >= 8;
+
+  return {
+    lowPerformance,
+    animateBackdrop: !lowPerformance,
+    blurPasses: lowPerformance ? 2 : highPerformance ? 6 : 4,
+    lyricsUpdateInterval: lowPerformance ? 250 : highPerformance ? 100 : 150
+  };
+}
 
 function readRecent() {
   try {
@@ -66,6 +92,52 @@ function waitForSearchPause(signal) {
 
 function AppIcon({ name, size = 24, className = "" }) {
   return <span aria-hidden="true" className={`material-symbol ${className}`} style={{ fontSize: size }}>{name}</span>;
+}
+
+const lyricsSourceLabels = {
+  lrclib: "LRCLIB",
+  betterlyrics: "Better Lyrics",
+  unison: "Unison",
+  "amll-ttml-db": "AMLL",
+  "vgjr-spotify": "Spotify",
+  "vgjr-kugou": "KuGou",
+  "vgjr-shazam": "Shazam",
+  "vgjr-tidal": "Tidal",
+  "vgjr-deezer": "Deezer",
+  popcat: "Popcat",
+  "lrc-red": "LRCRED",
+  lrcmux: "LRCMUX"
+};
+const pinnedLyricsSources = ["lrclib", "lrc-red", "lrcmux"];
+
+function lyricsSourceLabel(source) {
+  return lyricsSourceLabels[source] || source.replace(/[-_]/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
+}
+
+function LyricsSourcePicker({ sources, selectedSource, onSelect }) {
+  const visibleSources = [...new Set([...pinnedLyricsSources, ...sources])];
+  return (
+    <GlassDropdownMenu>
+      <GlassDropdownMenuTrigger className="lyrics-source-trigger" aria-label="Choose lyrics source">
+        <AppIcon name="library_music" size={15} />
+        <span>Source: {selectedSource ? lyricsSourceLabel(selectedSource) : "Best available"}</span>
+        <AppIcon name="expand_more" size={16} />
+      </GlassDropdownMenuTrigger>
+      <GlassDropdownMenuContent align="end">
+        <GlassDropdownMenuItem onSelect={() => onSelect("")}>
+          <span>Best available</span>
+          {!selectedSource && <AppIcon name="check" size={15} />}
+        </GlassDropdownMenuItem>
+        {visibleSources.length > 0 && <GlassDropdownMenuSeparator />}
+        {visibleSources.map(source => (
+          <GlassDropdownMenuItem key={source} onSelect={() => onSelect(source)}>
+            <span>{lyricsSourceLabel(source)}</span>
+            {selectedSource === source && <AppIcon name="check" size={15} />}
+          </GlassDropdownMenuItem>
+        ))}
+      </GlassDropdownMenuContent>
+    </GlassDropdownMenu>
+  );
 }
 
 function Artwork({ song, className = "", size = 600 }) {
@@ -231,39 +303,101 @@ function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist
   );
 }
 
-function LyricsBody({ lyrics, song }) {
+function formatTtmlTime(milliseconds) {
+  const total = Math.max(0, Math.round(milliseconds));
+  const hours = Math.floor(total / 3600000);
+  const minutes = Math.floor((total % 3600000) / 60000);
+  const seconds = Math.floor((total % 60000) / 1000);
+  const fraction = total % 1000;
+  const pad = (value, length = 2) => String(value).padStart(length, "0");
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}.${pad(fraction, 3)}`;
+}
+
+function createLineSyncedTtml(lines, duration) {
+  const timedLines = lines.filter(line => Number.isFinite(line.time));
+  if (!timedLines.length) return "";
+  const paragraphs = timedLines.map((line, index) => {
+    const start = line.time * 1000;
+    const nextStart = timedLines[index + 1]?.time * 1000;
+    const end = Math.max(start + 1, nextStart ?? duration);
+    const text = line.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `<p begin="${formatTtmlTime(start)}" end="${formatTtmlTime(end)}">${text}</p>`;
+  }).join("");
+  return `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${paragraphs}</div></body></tt>`;
+}
+
+function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, playbackHost, updateInterval }) {
   const lyricsElement = useRef(null);
+  const scrubberFillRef = useRef(null);
   const playheadRef = useRef(0);
+  const [currentTime, setCurrentTime] = useState(0);
   const lines = useMemo(() => splitLrc(lyrics?.syncedLyrics), [lyrics?.syncedLyrics]);
+  const hasTimedLines = lines.some(line => Number.isFinite(line.time));
+  const hasTimedTtml = Boolean(lyrics?.ttml && (lyrics.syncLevel === "line" || lyrics.syncLevel === "word"));
+  const hasTimedLyrics = hasTimedLines || hasTimedTtml;
+  const plainLyrics = lyrics?.plainLyrics || lines.map(line => line.text).join("\n");
   const modes = useMemo(() => [
-    ...(lyrics?.ttml ? [{ value: "timed", label: lyrics.syncLevel === "line" ? "Synced" : "Word sync" }] : []),
-    ...(lyrics?.syncedLyrics ? [{ value: "line", label: "Line sync" }] : []),
-    ...(lyrics?.plainLyrics ? [{ value: "plain", label: "Plain" }] : [])
-  ], [lyrics]);
-  const initialMode = lyrics?.ttml ? "timed" : lyrics?.syncedLyrics ? "line" : "plain";
+    ...(hasTimedTtml ? [{ value: "timed", label: lyrics.syncLevel === "line" ? "Synced" : "Word sync" }] : []),
+    ...(hasTimedLines ? [{ value: "line", label: "Line sync" }] : []),
+    ...(plainLyrics ? [{ value: "plain", label: "Plain" }] : [])
+  ], [hasTimedLines, hasTimedTtml, lyrics?.syncLevel, plainLyrics]);
+  const initialMode = hasTimedTtml ? "timed" : hasTimedLines ? "line" : "plain";
   const [mode, setMode] = useState(initialMode);
-  const [isPlaying, setIsPlaying] = useState(() => Boolean(lyrics?.ttml || lines.some(line => Number.isFinite(line.time))));
-  const [playhead, setPlayhead] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(hasTimedLyrics);
   const lastLineTime = lines.reduce((maximum, line) => Number.isFinite(line.time) ? Math.max(maximum, line.time * 1000) : maximum, 0);
   const reportedDuration = Number(lyrics?.duration) > 0 ? Number(lyrics.duration) * 1000 : 0;
   const duration = song.trackTimeMillis || reportedDuration || (lastLineTime ? lastLineTime + 8000 : 180000);
-  const hasTimedLyrics = Boolean(lyrics?.ttml || lines.some(line => Number.isFinite(line.time)));
-
+  const lineSyncedTtml = useMemo(() => createLineSyncedTtml(lines, duration), [lines, duration]);
+  const activeTtml = mode === "timed" ? lyrics?.ttml : mode === "line" ? lineSyncedTtml : null;
+  const updateScrubber = useCallback(value => {
+    const progress = duration > 0 ? Math.max(0, Math.min(100, (value / duration) * 100)) : 0;
+    if (scrubberFillRef.current) scrubberFillRef.current.style.transform = `scaleX(${progress / 100})`;
+  }, [duration]);
   const seek = useCallback(value => {
     const next = Math.max(0, Math.min(duration, Number(value) || 0));
     playheadRef.current = next;
-    setPlayhead(next);
+    setCurrentTime(next);
+    updateScrubber(next);
     if (lyricsElement.current) lyricsElement.current.currentTime = next;
-  }, [duration]);
+  }, [duration, updateScrubber]);
 
   useEffect(() => {
     if (!modes.some(option => option.value === mode)) setMode(initialMode);
   }, [initialMode, mode, modes]);
 
   useEffect(() => {
-    if (!lyricsElement.current || !lyrics?.ttml || mode !== "timed") return;
+    if (!activeTtml) return;
+    const shadowRoot = lyricsElement.current?.shadowRoot;
+    if (!shadowRoot || shadowRoot.querySelector("style[data-offscreen-lyrics]")) return;
+
+    const style = document.createElement("style");
+    style.dataset.offscreenLyrics = "";
+    style.textContent = `
+      .lyrics-container .lyrics-line[data-lyric-viewport="far"]:not(:focus-within) {
+        opacity: 0 !important;
+      }
+      .lyrics-footer .source-info,
+      .lyrics-footer .version-info {
+        display: none !important;
+      }
+      .lyrics-footer.lyrics-line {
+        padding-bottom: clamp(24px, 12vh, 96px) !important;
+      }
+    `;
+    if (CSS.supports("-moz-appearance", "none")) {
+      style.textContent += `
+        .lyrics-line[data-lyric-viewport="near"] .char-motion {
+          will-change: auto !important;
+        }
+      `;
+    }
+    shadowRoot.append(style);
+  }, [activeTtml]);
+
+  useEffect(() => {
+    if (!lyricsElement.current || !activeTtml || mode === "plain") return;
     const element = lyricsElement.current;
-    element.ttml = lyrics.ttml;
+    element.ttml = activeTtml;
     element.currentTime = playheadRef.current;
     element.setAttribute("song-title", song.trackName);
     element.setAttribute("song-artist", song.artistName);
@@ -271,21 +405,26 @@ function LyricsBody({ lyrics, song }) {
     if (song.trackTimeMillis) element.setAttribute("song-duration", String(song.trackTimeMillis));
     element.setAttribute("autoscroll", "");
     element.setAttribute("interpolate", "");
-  }, [lyrics, mode, song]);
+  }, [activeTtml, mode, song]);
+
+  useEffect(() => {
+    updateScrubber(playheadRef.current);
+  }, [hasTimedLyrics, mode, playbackHost, updateScrubber]);
 
   useEffect(() => {
     if (!isPlaying) return undefined;
     let lastTick = performance.now();
+    let lastUiUpdate = lastTick;
     let frame = 0;
-    let lastPaint = 0;
     const tick = now => {
       const next = Math.min(duration, playheadRef.current + now - lastTick);
       lastTick = now;
       playheadRef.current = next;
-      if (lyricsElement.current && mode === "timed") lyricsElement.current.currentTime = next;
-      if (now - lastPaint > 75 || next >= duration) {
-        setPlayhead(next);
-        lastPaint = now;
+      updateScrubber(next);
+      if (now - lastUiUpdate >= updateInterval || next >= duration) {
+        setCurrentTime(next);
+        if (lyricsElement.current && mode !== "plain") lyricsElement.current.currentTime = next;
+        lastUiUpdate = now;
       }
       if (next >= duration) {
         setIsPlaying(false);
@@ -295,11 +434,11 @@ function LyricsBody({ lyrics, song }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [duration, isPlaying, mode]);
+  }, [duration, isPlaying, mode, updateInterval, updateScrubber]);
 
   useEffect(() => {
     const element = lyricsElement.current;
-    if (!element || mode !== "timed") return undefined;
+    if (!element || mode === "plain") return undefined;
     const handleLineClick = event => {
       const timestamp = Number(event.detail?.timestamp);
       if (!Number.isFinite(timestamp)) return;
@@ -310,35 +449,59 @@ function LyricsBody({ lyrics, song }) {
     return () => element.removeEventListener("line-click", handleLineClick);
   }, [mode, seek]);
 
-  const activeLine = lines.reduce((current, line, index) => {
-    return Number.isFinite(line.time) && line.time * 1000 <= playhead ? index : current;
-  }, -1);
-
   return (
     <>
-      {modes.length > 1 && (
-        <div className="lyrics-mode-control">
-          <GlassTabs aria-label="Lyrics display mode" value={mode} onValueChange={value => { setIsPlaying(value !== "plain" && hasTimedLyrics); setMode(value); }} options={modes} size="sm" />
-        </div>
+      {playbackHost && hasTimedLyrics && createPortal(
+        <div className="lyrics-playback" role="group" aria-label="Lyrics playback controls">
+          <time
+            className="lyrics-time"
+            dateTime={`PT${Math.floor(currentTime / 1000)}S`}
+            aria-label={`Elapsed time ${formatDuration(currentTime)}`}
+          >
+            {formatDuration(currentTime)}
+          </time>
+          <div className="lyrics-scrubber">
+            <div className="lyrics-scrubber-track" aria-hidden="true">
+              <div ref={scrubberFillRef} className="lyrics-scrubber-fill" />
+            </div>
+            <input
+              className="lyrics-scrubber-input"
+              type="range"
+              min="0"
+              max={duration}
+              step="100"
+              value={Math.min(currentTime, duration)}
+              aria-label="Seek through lyrics"
+              aria-valuetext={`${formatDuration(currentTime)} of ${formatDuration(duration)}`}
+              onChange={event => seek(event.currentTarget.value)}
+            />
+          </div>
+        </div>,
+        playbackHost
       )}
 
-      {mode === "timed" && lyrics?.ttml ? (
+      <div className="lyrics-controls">
+        {modes.length > 1 && (
+          <div className="lyrics-mode-control">
+            <GlassTabs aria-label="Lyrics display mode" value={mode} onValueChange={value => { setIsPlaying(value !== "plain" && hasTimedLyrics); setMode(value); }} options={modes} size="sm" />
+          </div>
+        )}
+        <div className="lyrics-source-toolbar">
+          <LyricsSourcePicker
+            sources={sources}
+            selectedSource={selectedSource}
+            onSelect={source => onSourceSelect(source, mode === "line" ? "line" : mode === "plain" ? "plain" : "word")}
+          />
+        </div>
+      </div>
+
+      {activeTtml ? (
         <div className="am-lyrics-wrap">
-          <am-lyrics ref={lyricsElement} song-title={song.trackName} song-artist={song.artistName} font-family="'Allo', system-ui, sans-serif" highlight-color="#fff" autoscroll interpolate />
+          <am-lyrics ref={lyricsElement} song-title={song.trackName} song-artist={song.artistName} font-family="'Allo', system-ui, sans-serif" highlight-color="#fff" line-motion="uniform" no-blur autoscroll interpolate />
         </div>
-      ) : mode === "line" && lines.length ? (
-        <div className="fallback-lyrics">
-          {lines.map((line, index) => {
-            const isTimed = Number.isFinite(line.time);
-            const className = "lyric-line" + (index === activeLine ? " is-current" : "") + (isTimed && index < activeLine ? " is-past" : "");
-            return isTimed
-              ? <button className={className} type="button" key={line.id} onClick={() => { seek(line.time * 1000); setIsPlaying(true); }}>{line.text}</button>
-              : <p className={className} key={line.id}>{line.text}</p>;
-          })}
-        </div>
-      ) : mode === "plain" && lyrics?.plainLyrics ? (
+      ) : mode === "plain" && plainLyrics ? (
         <div className="fallback-lyrics plain-lyrics">
-          {lyrics.plainLyrics.split(/\r?\n/).map((line, index) => <p key={index}>{line || "\u00a0"}</p>)}
+          {plainLyrics.split(/\r?\n/).map((line, index) => <p key={index}>{line || "\u00a0"}</p>)}
         </div>
       ) : (
         <div className="lyrics-empty">
@@ -351,7 +514,7 @@ function LyricsBody({ lyrics, song }) {
   );
 }
 
-function AlbumBackdrop({ song, prefersReducedMotion }) {
+function AlbumBackdrop({ song, prefersReducedMotion, performanceProfile }) {
   const source = artworkUrl(song?.artworkUrl100 || song?.artworkUrl, 1200);
   if (!source) return null;
 
@@ -359,9 +522,9 @@ function AlbumBackdrop({ song, prefersReducedMotion }) {
     <div className="ambient-background" aria-hidden="true">
       <Kawarp
         src={source}
-        autoPlay={!prefersReducedMotion}
+        autoPlay={!prefersReducedMotion && performanceProfile.animateBackdrop}
         warpIntensity={1.0}
-        blurPasses={8}
+        blurPasses={performanceProfile.blurPasses}
         animationSpeed={1.0}
         transitionDuration={1000}
         saturation={1.5}
@@ -482,6 +645,7 @@ function albumThemeStyle(palette) {
 
 function App() {
   const prefersReducedMotion = useReducedMotion();
+  const performanceProfile = useMemo(getDevicePerformanceProfile, []);
   const transition = prefersReducedMotion ? { duration: 0.01 } : smoothTransition;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -495,20 +659,69 @@ function App() {
   const [topError, setTopError] = useState("");
   const [recent, setRecent] = useState(readRecent);
   const [selectedSong, setSelectedSong] = useState(null);
+  const [playbackControlHost, setPlaybackControlHost] = useState(null);
   const [lyrics, setLyrics] = useState(null);
+  const [lyricsSources, setLyricsSources] = useState([]);
+  const [lyricsSource, setLyricsSource] = useState("");
   const [lyricsBusy, setLyricsBusy] = useState(false);
   const [lyricsError, setLyricsError] = useState("");
   const [page, setPage] = useState("home");
+  const [navHidden, setNavHidden] = useState(false);
   const [returnPage, setReturnPage] = useState("home");
   const [lastQuery, setLastQuery] = useState("");
   const pageRef = useRef("home");
+  const topbarRef = useRef(null);
+  const navHideTimer = useRef(null);
   const searchAbort = useRef(null);
   const searchRetryRef = useRef(null);
   const lyricsAbort = useRef(null);
 
+  const cancelNavHide = useCallback(() => {
+    window.clearTimeout(navHideTimer.current);
+    navHideTimer.current = null;
+  }, []);
+
+  const scheduleNavHide = useCallback(() => {
+    cancelNavHide();
+    navHideTimer.current = window.setTimeout(() => {
+      navHideTimer.current = null;
+      const interacting = topbarRef.current?.matches(":hover") ||
+        topbarRef.current?.contains(document.activeElement);
+      if (!interacting) setNavHidden(true);
+    }, 3000);
+  }, [cancelNavHide]);
+
+  const revealNav = useCallback(() => {
+    setNavHidden(false);
+    scheduleNavHide();
+  }, [scheduleNavHide]);
+
   useEffect(() => {
     pageRef.current = page;
   }, [page]);
+
+  useEffect(() => {
+    scheduleNavHide();
+    return cancelNavHide;
+  }, [cancelNavHide, scheduleNavHide]);
+
+  useEffect(() => {
+    let previousScrollY = window.scrollY;
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+      const interacting = topbarRef.current?.matches(":hover") ||
+        topbarRef.current?.contains(document.activeElement);
+      if (currentScrollY < 48 || currentScrollY < previousScrollY - 2) {
+        revealNav();
+      } else if (currentScrollY > previousScrollY + 2 && !interacting) {
+        cancelNavHide();
+        setNavHidden(true);
+      }
+      previousScrollY = currentScrollY;
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [cancelNavHide, revealNav]);
 
   useEffect(() => {
     if (prefersReducedMotion) {
@@ -637,18 +850,45 @@ function App() {
     }
   }, []);
 
-  const selectSong = useCallback(async (song, updateUrl = true) => {
+  const loadLyrics = useCallback(async (song, provider = "", prefer = "word") => {
+    const normalized = normalizeSong(song);
+    if (!normalized) return;
+    lyricsAbort.current?.abort();
+    const controller = new AbortController();
+    lyricsAbort.current = controller;
+    setLyricsSource(provider);
+    setLyrics(null);
+    setLyricsError("");
+    setLyricsBusy(true);
+    try {
+      const data = await getLyrics(normalized, controller.signal, provider, prefer);
+      const match = readLyricsPayload(data);
+      setLyrics(match);
+      setLyricsSource(match?.provider || provider);
+      if (provider) {
+        if (match?.provider) {
+          setLyricsSources(previous => previous.includes(match.provider) ? previous : [...previous, match.provider]);
+        }
+      } else {
+        const reportedSources = Array.isArray(data?.sources) ? data.sources : [];
+        const matchedSource = match?.provider ? [match.provider] : [];
+        setLyricsSources([...new Set([...reportedSources, ...matchedSource])]);
+      }
+      if (!match) setLyricsError("No lyrics provider returned a matching result for this recording.");
+    } catch (error) {
+      if (error.name !== "AbortError" && !controller.signal.aborted) setLyricsError(error.message || "Lyrics could not be loaded.");
+    } finally {
+      if (!controller.signal.aborted) setLyricsBusy(false);
+    }
+  }, []);
+
+  const selectSong = useCallback((song, updateUrl = true) => {
     const normalized = normalizeSong(song);
     if (!normalized) return;
     if (pageRef.current !== "lyrics") setReturnPage(pageRef.current === "search" ? "search" : "home");
     setQuery("");
-    lyricsAbort.current?.abort();
-    const controller = new AbortController();
-    lyricsAbort.current = controller;
     setSelectedSong(normalized);
-    setLyrics(null);
-    setLyricsError("");
-    setLyricsBusy(true);
+    setLyricsSources([]);
     setPage("lyrics");
     if (updateUrl) {
       const params = new URLSearchParams({ track: normalized.trackName, artist: normalized.artistName });
@@ -663,17 +903,8 @@ function App() {
       try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch {}
       return next;
     });
-    try {
-      const data = await getLyrics(normalized, controller.signal);
-      const match = readLyricsPayload(data);
-      setLyrics(match);
-      if (!match) setLyricsError("No lyrics provider returned a matching result for this recording.");
-    } catch (error) {
-      if (error.name !== "AbortError" && !controller.signal.aborted) setLyricsError(error.message || "Lyrics could not be loaded.");
-    } finally {
-      if (!controller.signal.aborted) setLyricsBusy(false);
-    }
-  }, []);
+    void loadLyrics(normalized);
+  }, [loadLyrics]);
 
   useEffect(() => {
     const openFromLocation = () => {
@@ -743,6 +974,9 @@ function App() {
   const backgroundSong = selectedSong || recent[0] || popularSongs[0];
   const backgroundSource = artworkUrl(backgroundSong?.artworkUrl100 || backgroundSong?.artworkUrl, 1200);
   const [albumPalette, setAlbumPalette] = useState(null);
+  const topbarTransition = prefersReducedMotion
+    ? { duration: 0.01 }
+    : { type: "spring", stiffness: 260, damping: 28, mass: 0.8 };
 
   useEffect(() => {
     if (!backgroundSource) {
@@ -783,17 +1017,37 @@ function App() {
     };
   }, [albumPalette]);
 
+  const hasTimedSongLyrics = Boolean(
+    (lyrics?.ttml && (lyrics.syncLevel === "line" || lyrics.syncLevel === "word")) ||
+    splitLrc(lyrics?.syncedLyrics).length
+  );
+
   return (
-    <div className="app-shell">
-      <AlbumBackdrop song={backgroundSong} prefersReducedMotion={prefersReducedMotion} />
-      <header className="topbar">
-        <button type="button" className="brand" onClick={goHome} aria-label="Lyrics home">lyrics<span>.</span></button>
-        <div className="top-actions">
-          <GlassButton asChild size="sm" className="api-link">
-            <a href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">API <AppIcon name="arrow_outward" size={14} /></a>
-          </GlassButton>
-        </div>
-      </header>
+    <div className={`app-shell${performanceProfile.lowPerformance ? " low-performance" : ""}`}>
+      <AlbumBackdrop song={backgroundSong} prefersReducedMotion={prefersReducedMotion} performanceProfile={performanceProfile} />
+      <motion.header
+        ref={topbarRef}
+        className={`topbar${navHidden ? " is-hidden" : ""}`}
+        animate={{ y: navHidden ? -76 : 0, scale: navHidden ? 0.98 : 1, opacity: navHidden ? 0 : 1 }}
+        transition={topbarTransition}
+        onPointerEnter={revealNav}
+        onPointerLeave={scheduleNavHide}
+        onFocusCapture={() => {
+          cancelNavHide();
+          setNavHidden(false);
+        }}
+        onBlurCapture={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) scheduleNavHide();
+        }}
+      >
+        <button type="button" className="brand" onClick={goHome} aria-label="Lyrics home">
+          <img src="/favicon.svg" alt="" />
+        </button>
+        <GlassButton asChild size="sm" className="api-link" pull={false} icon={<AppIcon name="arrow_outward" size={14} />}>
+          <a href="/api">API</a>
+        </GlassButton>
+      </motion.header>
+      <div className="topbar-reveal-zone" aria-hidden="true" onPointerEnter={revealNav} />
 
       <main>
         <AnimatePresence mode="wait" initial={false}>
@@ -899,8 +1153,15 @@ function App() {
                     <h1>{selectedSong.trackName}</h1>
                     <p className="song-artist-large">{selectedSong.artistName}</p>
                     {selectedSong.collectionName && <p className="song-album">{selectedSong.collectionName}</p>}
-                    {selectedSong.trackTimeMillis > 0 && <span className="song-duration">{formatDuration(selectedSong.trackTimeMillis)}</span>}
                   </div>
+                  {(selectedSong.trackTimeMillis > 0 || hasTimedSongLyrics) && (
+                    <div className="song-duration-row">
+                      {!hasTimedSongLyrics && selectedSong.trackTimeMillis > 0 && (
+                        <span className="song-duration">{formatDuration(selectedSong.trackTimeMillis)}</span>
+                      )}
+                      <div ref={setPlaybackControlHost} className="song-playback-host" />
+                    </div>
+                  )}
                 </aside>
                 <motion.section
                   key={selectedSong.trackId || selectedSong.trackName}
@@ -910,19 +1171,42 @@ function App() {
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={transition}
                 >
-                  <div className="lyrics-panel-heading">
-                    <h2>Lyrics</h2>
-                  </div>
                   {lyricsBusy && <div className="lyrics-loading" role="status"><AppLoader /><p>Finding lyrics…</p></div>}
+                  {!lyricsBusy && lyricsError && (lyricsSources.length > 0 || lyrics) && (
+                    <div className="lyrics-source-toolbar">
+                      <LyricsSourcePicker
+                        sources={lyricsSources}
+                        selectedSource={lyricsSource}
+                        onSelect={source => loadLyrics(selectedSong, source)}
+                      />
+                    </div>
+                  )}
                   {!lyricsBusy && lyricsError && (
                     <div className="state-panel state-error lyrics-error">
                       <AppIcon name="album" size={26} />
                       <h3>Lyrics unavailable</h3>
                       <p>{lyricsError}</p>
-                      <button className="text-action" type="button" onClick={() => selectSong(selectedSong, false)}>Try again <AppIcon name="arrow_outward" size={14} /></button>
+                      <button className="text-action" type="button" onClick={() => loadLyrics(selectedSong, lyricsSource)}>Try again <AppIcon name="arrow_outward" size={14} /></button>
                     </div>
                   )}
-                  {!lyricsBusy && !lyricsError && lyrics && <LyricsBody key={selectedSong.trackId || selectedSong.trackName} lyrics={lyrics} song={selectedSong} />}
+                  {!lyricsBusy && !lyricsError && lyrics && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={transition}
+                    >
+                      <LyricsBody
+                        key={selectedSong.trackId || selectedSong.trackName}
+                        lyrics={lyrics}
+                        song={selectedSong}
+                        sources={lyricsSources}
+                        selectedSource={lyricsSource}
+                        onSourceSelect={(source, prefer) => loadLyrics(selectedSong, source, prefer)}
+                        playbackHost={playbackControlHost}
+                        updateInterval={performanceProfile.lyricsUpdateInterval}
+                      />
+                    </motion.div>
+                  )}
                 </motion.section>
               </div>
             </motion.section>

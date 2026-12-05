@@ -1079,7 +1079,8 @@ async function handle(req) {
     if (selectedCached) return json({
       api: "Adi Lyrics", version: VERSION,
       preference: prefer, found: true, count: 1,
-      lyrics: selectedCached, best: selectedCached
+      lyrics: selectedCached, best: selectedCached,
+      sources: cached.provider ? [cached.provider] : []
     });
   }
 
@@ -1139,9 +1140,9 @@ async function handle(req) {
     ? await writeSyllableCache(input, syllableCandidate)
     : { saved: false, reason: process.env.T ? "no_syllable_synced_result" : "missing_T_environment_variable" };
 
-  // Return only the requested content: one best object, line-synced lyrics,
-  // or unsynchronized plain lyrics. Do not expose providers, cache diagnostics,
-  // metadata alternatives, or competing lyric representations here.
+  const sources = [...new Set(results.map(result => result.provider).filter(Boolean))];
+
+  // Return only the requested lyric plus matching providers.
   return json({
     api: "Adi Lyrics",
     version: VERSION,
@@ -1149,7 +1150,8 @@ async function handle(req) {
     found: Boolean(selectedLyrics),
     count: selectedLyrics ? 1 : 0,
     lyrics: selectedLyrics,
-    best: selectedLyrics
+    best: selectedLyrics,
+    sources
   });
 }
 

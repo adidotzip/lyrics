@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  artworkUrl, getAlbumTracks, getArtistAlbums, normalizeSong,
+  artworkUrl, getAlbumTracks, getArtistAlbums, getLyrics, normalizeSong,
   readLyricsPayload, searchMusic, splitLrc
 } from "./api.js";
 
@@ -43,6 +43,14 @@ test("parses line-synced LRC timestamps and drops empty lines", () => {
     [{ id: 0, time: 12.5, text: "First line" }, { id: 1, time: 62.3, text: "Second line" }]);
 });
 
+test("keeps repeated LRC timestamps attached to their full lyric line", () => {
+  assert.deepEqual(splitLrc("[00:12.50][00:24.00]Repeated line"),
+    [
+      { id: 0, time: 12.5, text: "Repeated line" },
+      { id: 1, time: 24, text: "Repeated line" }
+    ]);
+});
+
 test("search and browse helpers use the matching catalogue endpoints", async () => {
   const originalFetch = globalThis.fetch;
   const requests = [];
@@ -59,6 +67,10 @@ test("search and browse helpers use the matching catalogue endpoints", async () 
     await searchMusic("Discovery", undefined, "album");
     await getArtistAlbums("123");
     await getAlbumTracks("456");
+    const song = { trackName: "Song", artistName: "Artist" };
+    for (const provider of ["lrclib", "lrc-red", "lrcmux"]) {
+      await getLyrics(song, undefined, provider, "plain");
+    }
 
     const urls = requests.map(request => new URL(request.url, "http://localhost"));
     assert.equal(urls[0].pathname, "/api/music/search");
@@ -71,6 +83,11 @@ test("search and browse helpers use the matching catalogue endpoints", async () 
     assert.equal(urls[3].pathname, "/api/music/album");
     assert.equal(urls[3].searchParams.get("entity"), "song");
     assert.equal(urls[3].searchParams.get("id"), "456");
+    for (const [index, provider] of ["lrclib", "lrc-red", "lrcmux"].entries()) {
+      assert.equal(urls[index + 4].pathname, "/api/lyrics");
+      assert.equal(urls[index + 4].searchParams.get("provider"), provider);
+      assert.equal(urls[index + 4].searchParams.get("prefer"), "plain");
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -40,16 +40,21 @@ export function getTopSongs(signal) {
   return request("/api/music/top?type=songs&country=US&limit=12", { signal });
 }
 
-export function getLyrics(song, signal) {
+function lyricsApiPath(song, provider, prefer) {
   const params = new URLSearchParams({
     track: song.trackName || song.track || "",
     artist: song.artistName || song.artist || "",
-    prefer: "word"
+    prefer
   });
+  if (provider) params.set("provider", provider);
   if (song.collectionName || song.album) params.set("album", song.collectionName || song.album);
   if (song.trackTimeMillis) params.set("duration", String(Math.round(song.trackTimeMillis / 1000)));
   if (song.isrc) params.set("isrc", song.isrc);
-  return request("/api/lyrics?" + params.toString(), { signal });
+  return "/api/lyrics?" + params.toString();
+}
+
+export function getLyrics(song, signal, provider = "", prefer = "word") {
+  return request(lyricsApiPath(song, provider, prefer), { signal });
 }
 
 export function artworkUrl(url, size = 600) {
@@ -83,13 +88,22 @@ export function readLyricsPayload(payload) {
 
 export function splitLrc(value) {
   if (!value) return [];
-  return value.split(/\r?\n/).map((line, index) => {
-    const match = line.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)$/);
-    if (!match) return { id: index, time: null, text: line.trim() };
-    return {
-      id: index,
-      time: Number(match[1]) * 60 + Number(match[2]) + Number("0." + (match[3] || "0")),
-      text: match[4].trim()
-    };
-  }).filter(line => line.text);
+  const parsed = [];
+  for (const sourceLine of value.split(/\r?\n/)) {
+    const line = sourceLine.trim();
+    let remainder = line;
+    const timestamps = [];
+    while (true) {
+      const match = remainder.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*/);
+      if (!match) break;
+      timestamps.push(Number(match[1]) * 60 + Number(match[2]) + Number("0." + (match[3] || "0")));
+      remainder = remainder.slice(match[0].length);
+    }
+
+    const text = remainder.trim();
+    if (!text) continue;
+    const lineTimestamps = timestamps.length ? timestamps : [null];
+    for (const time of lineTimestamps) parsed.push({ id: parsed.length, time, text });
+  }
+  return parsed;
 }
