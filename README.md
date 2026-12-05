@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/303dcc27-ad83-4d56-988e-97ffb64799a2
+
 # Adi Lyrics
 
 Adi Lyrics is my lyrics API. It searches different lyrics providers and returns one result in a consistent format, so apps using it don't have to handle every provider separately.
@@ -15,9 +19,10 @@ npm run dev
 
 The Vite app uses the existing API endpoints for Apple catalog search, current charts, and lyrics. Local frontend requests are proxied to `https://lyrics.adi.rest`. See [APP.md](./APP.md) for build, deployment, and frontend details.
 
+<img width="1582" height="1035" alt="Screenshot 2026-12-05 at 09 44 15" src="https://github.com/user-attachments/assets/26966525-17d7-47da-b7d5-4c6981ba16c1" />
+<img width="1582" height="1035" alt="Screenshot 2026-12-05 at 09 44 37" src="https://github.com/user-attachments/assets/e1f23c91-dd80-441d-905c-7129940f527a" />
+
 ---
-
-
 **Please see: https://www.adi.rest/tos && https://www.adi.rest/privacy**
 (This API does not collect personal data about the applications using instead it stores the fetched lyrics in a DB; If you have any issues about your API being using in the project please contact me `im.adityasingh@icloud.com`)
 ## Lyrics providers
