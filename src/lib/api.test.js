@@ -19,6 +19,13 @@ test("normalizes chart response song fields", () => {
   assert.equal(song.artworkUrl100, "art");
 });
 
+test("normalizes song durations from iTunes and chart API fields", () => {
+  assert.equal(normalizeSong({ trackTimeMillis: 184250 }).trackTimeMillis, 184250);
+  assert.equal(normalizeSong({ durationMs: 184250 }).trackTimeMillis, 184250);
+  assert.equal(normalizeSong({ duration: 184.25 }).trackTimeMillis, 184250);
+  assert.equal(normalizeSong({}).trackTimeMillis, null);
+});
+
 test("resizes Apple artwork URLs without changing their origin", () => {
   assert.equal(artworkUrl("https://is1-ssl.mzstatic.com/image/abc/100x100bb.jpg", 600),
     "https://is1-ssl.mzstatic.com/image/abc/600x600bb.jpg");

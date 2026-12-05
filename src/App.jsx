@@ -1,44 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Kawarp from "@kawarp/react";
-import {
-  Album, ArrowLeft, ArrowUpRight, ChevronRight, Disc3, Moon, Music2,
-  FastForward, Pause, Play, Rewind, RotateCcw, Search, Sun, UserRound
-} from "lucide-react";
 import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import { GlassSearch } from "@/components/liquid-glass/glass-search";
 import {
   artworkUrl, getAlbumTracks, getArtistAlbums, getLyrics, getTopSongs,
   normalizeSong, readLyricsPayload, searchMusic, splitLrc
 } from "@/lib/api";
+import { dedupeRecentSongs } from "@/lib/recent";
 
 const RECENT_KEY = "adi-lyrics-recent-v1";
-const THEME_KEY = "adi-lyrics-theme-v1";
-const spring = { type: "spring", stiffness: 360, damping: 34, bounce: 0 };
-
-function getStoredTheme() {
-  try {
-    const value = localStorage.getItem(THEME_KEY);
-    return value === "light" || value === "dark" ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function getInitialTheme() {
-  const stored = getStoredTheme();
-  if (stored) return stored;
-  try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  } catch {
-    return "light";
-  }
-}
+const smoothTransition = { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] };
 
 function readRecent() {
   try {
     const value = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-    return Array.isArray(value) ? value.slice(0, 6) : [];
+    return dedupeRecentSongs(value);
   } catch {
     return [];
   }
@@ -59,23 +36,60 @@ function catalogArtist(item) {
   return item?.artist || item?.artistName || item?.collectionArtistName || "Unknown artist";
 }
 
+function normalizeSearchQuery(value) {
+  return value.trim().replace(/\s+/g, " ");
+}
+
+function getSearchErrorMessage(error, fallback) {
+  if (error instanceof TypeError) return "Could not connect to music search. Check your connection and try again.";
+  return error?.message || fallback;
+}
+
+function waitForSearchPause(signal) {
+  return new Promise(resolve => {
+    if (signal.aborted) {
+      resolve(false);
+      return;
+    }
+    let timer;
+    const cancel = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve(true);
+    }, 180);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+}
+
+function AppIcon({ name, size = 24, className = "" }) {
+  return <span aria-hidden="true" className={`material-symbol ${className}`} style={{ fontSize: size }}>{name}</span>;
+}
+
 function Artwork({ song, className = "", size = 600 }) {
   const source = artworkUrl(song?.artworkUrl100 || song?.artworkUrl, size);
   return source
     ? <img className={"artwork " + className} src={source} alt={(song?.trackName || song?.track || "Song") + " artwork"} loading="lazy" />
-    : <div className={"artwork artwork-placeholder " + className} role="img" aria-label="Artwork unavailable"><Music2 size={25} strokeWidth={1.5} /></div>;
+    : <div className={"artwork artwork-placeholder " + className} role="img" aria-label="Artwork unavailable"><AppIcon name="music_note" size={25} /></div>;
+}
+
+function AppLoader() {
+  return <img className="app-loader" src="/loading.svg" alt="" aria-hidden="true" />;
 }
 
 function SongRow({ song: rawSong, onSelect }) {
   const song = normalizeSong(rawSong);
   const prefersReducedMotion = useReducedMotion();
+  const rowTransition = prefersReducedMotion ? { duration: 0.01 } : smoothTransition;
   return (
     <motion.button
       layout
-      initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 7 }}
+      initial={{ opacity: 0, y: 3 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
-      transition={prefersReducedMotion ? { duration: 0.01 } : spring}
+      exit={{ opacity: 0, y: -2 }}
+      transition={rowTransition}
       className="song-row"
       onClick={() => onSelect(song)}
       type="button"
@@ -85,13 +99,14 @@ function SongRow({ song: rawSong, onSelect }) {
         <span className="song-title">{song.trackName}</span>
         <span className="song-subtitle">{song.artistName}{song.collectionName ? " · " + song.collectionName : ""}</span>
       </span>
-      <span className="song-meta">{formatDuration(song.trackTimeMillis)}</span>
-      <ChevronRight className="row-chevron" size={16} />
+      {song.trackTimeMillis && <span className="song-meta">{formatDuration(song.trackTimeMillis)}</span>}
+      <AppIcon name="chevron_right" className="row-chevron" size={16} />
     </motion.button>
   );
 }
 
 function CatalogRow({ item, type, onSelect }) {
+  const prefersReducedMotion = useReducedMotion();
   const title = catalogTitle(item, type);
   const subtitle = type === "artist" ? "Artist · Browse albums" : catalogArtist(item);
   const artwork = {
@@ -100,54 +115,87 @@ function CatalogRow({ item, type, onSelect }) {
     artworkUrl100: item?.artworkUrl100 || item?.artworkUrl
   };
   return (
-    <motion.button layout initial={{ opacity: 0, y: 7 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="song-row" onClick={() => onSelect(item)} type="button">
+    <motion.button
+      layout
+      initial={{ opacity: 0, y: 3 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -2 }}
+      transition={prefersReducedMotion ? { duration: 0.01 } : smoothTransition}
+      className="song-row"
+      onClick={() => onSelect(item)}
+      type="button"
+    >
       <Artwork song={artwork} className="row-artwork" size={180} />
       <span className="song-copy">
         <span className="song-title">{title}</span>
         <span className="song-subtitle">{subtitle}</span>
       </span>
       <span className="song-meta">{type === "artist" ? "Artist" : "Album"}</span>
-      <ChevronRight className="row-chevron" size={16} />
+      <AppIcon name="chevron_right" className="row-chevron" size={16} />
     </motion.button>
   );
 }
 
 function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist, compact = false }) {
+  const [query, setLocalQuery] = useState("");
+  const [selectedLayer, setSelectedLayer] = useState(null);
+  const [fieldKey, setFieldKey] = useState(0);
+
   async function searchLayer(type, term, signal) {
-    const value = term.trim();
+    const value = normalizeSearchQuery(term);
     if (!value) return [];
-    const data = await searchMusic(value, signal, type);
-    const records = Array.isArray(data?.results) ? data.results.slice(0, 7) : [];
     const label = type === "song" ? "songs" : type === "album" ? "albums" : "artists";
-    const suggestions = records.map(raw => {
-      const item = type === "song" ? normalizeSong(raw) : raw;
-      return {
-        value: JSON.stringify({ kind: type, item }),
-        label: type === "song" ? item.trackName : catalogTitle(item, type),
-        description: type === "song" ? item.artistName : type === "album" ? catalogArtist(item) : "Browse albums and tracks",
-        keywords: [item?.collectionName, item?.album, item?.artist, item?.artistName].filter(Boolean)
-      };
-    });
-    return [
-      {
+    const searchAction = description => ({
         value: JSON.stringify({ kind: "search", query: value, type }),
         label: "See all " + label + " for “" + value + "”",
-        description: "Open the full " + label + " results"
-      },
-      ...suggestions
-    ];
+        description
+    });
+
+    if (!await waitForSearchPause(signal)) return [];
+    try {
+      const data = await searchMusic(value, signal, type);
+      if (!Array.isArray(data?.results)) throw new Error("The catalogue returned an unexpected response.");
+      const suggestions = data.results.slice(0, 7).map(raw => {
+        const item = type === "song" ? normalizeSong(raw) : raw;
+        if (!item) return null;
+        return {
+          value: JSON.stringify({ kind: type, item }),
+          label: type === "song" ? item.trackName : catalogTitle(item, type),
+          description: type === "song" ? item.artistName : type === "album" ? catalogArtist(item) : "Browse albums and tracks",
+          keywords: [item?.collectionName, item?.album, item?.artist, item?.artistName].filter(Boolean)
+        };
+      }).filter(Boolean);
+      return [searchAction("Open the full " + label + " results"), ...suggestions];
+    } catch (error) {
+      if (signal.aborted || error?.name === "AbortError") return [];
+      return [searchAction("Suggestions are unavailable. Use Search to retry the full catalog.")];
+    }
+  }
+
+  function submitSearch() {
+    const value = normalizeSearchQuery(query);
+    if (!value) return;
+    onSearch(value, selectedLayer || "song");
+    setLocalQuery("");
+    onChange("");
+    setFieldKey(key => key + 1);
   }
 
   return (
     <div className={"search-box" + (compact ? " search-box-compact" : "")} role="search">
       <GlassSearch
+        key={fieldKey}
         label="Search music"
         placeholder="Search songs, artists or albums"
         className="w-full"
-        material="tinted"
+        tempo="default"
         limit={12}
-        empty="No matching music"
-        onQueryChange={onChange}
+        empty="No matches. Try another spelling or use Search."
+        onQueryChange={value => {
+          setLocalQuery(value);
+          onChange(value);
+        }}
+        onLayerChange={setSelectedLayer}
         onAction={item => {
           try {
             const action = JSON.parse(item.value);
@@ -161,11 +209,24 @@ function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist
           return undefined;
         }}
         layers={[
-          { value: "song", label: "Songs", icon: <Music2 size={16} />, search: (term, signal) => searchLayer("song", term, signal) },
-          { value: "artist", label: "Artists", icon: <UserRound size={16} />, search: (term, signal) => searchLayer("artist", term, signal) },
-          { value: "album", label: "Albums", icon: <Album size={16} />, search: (term, signal) => searchLayer("album", term, signal) }
+          { value: "song", label: "Songs", icon: <AppIcon name="music_note" size={16} />, search: (term, signal) => searchLayer("song", term, signal) },
+          { value: "artist", label: "Artists", icon: <AppIcon name="person" size={16} />, search: (term, signal) => searchLayer("artist", term, signal) },
+          { value: "album", label: "Albums", icon: <AppIcon name="album" size={16} />, search: (term, signal) => searchLayer("album", term, signal) }
         ]}
       />
+      <GlassButton
+        type="button"
+        size="sm"
+        className="search-submit"
+        aria-label="Search"
+        title="Search"
+        icon={<AppIcon name="search" size={20} />}
+        iconPosition="start"
+        disabled={!normalizeSearchQuery(query)}
+        onClick={submitSearch}
+      >
+        <span className="sr-only">Search</span>
+      </GlassButton>
     </div>
   );
 }
@@ -181,12 +242,12 @@ function LyricsBody({ lyrics, song }) {
   ], [lyrics]);
   const initialMode = lyrics?.ttml ? "timed" : lyrics?.syncedLyrics ? "line" : "plain";
   const [mode, setMode] = useState(initialMode);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(() => Boolean(lyrics?.ttml || lines.some(line => Number.isFinite(line.time))));
   const [playhead, setPlayhead] = useState(0);
   const lastLineTime = lines.reduce((maximum, line) => Number.isFinite(line.time) ? Math.max(maximum, line.time * 1000) : maximum, 0);
   const reportedDuration = Number(lyrics?.duration) > 0 ? Number(lyrics.duration) * 1000 : 0;
   const duration = song.trackTimeMillis || reportedDuration || (lastLineTime ? lastLineTime + 8000 : 180000);
-  const canPreview = Boolean(lyrics?.ttml || lines.some(line => Number.isFinite(line.time)));
+  const hasTimedLyrics = Boolean(lyrics?.ttml || lines.some(line => Number.isFinite(line.time)));
 
   const seek = useCallback(value => {
     const next = Math.max(0, Math.min(duration, Number(value) || 0));
@@ -249,15 +310,6 @@ function LyricsBody({ lyrics, song }) {
     return () => element.removeEventListener("line-click", handleLineClick);
   }, [mode, seek]);
 
-  const togglePreview = () => {
-    if (isPlaying) {
-      setIsPlaying(false);
-      return;
-    }
-    if (playheadRef.current >= duration) seek(0);
-    setIsPlaying(true);
-  };
-
   const activeLine = lines.reduce((current, line, index) => {
     return Number.isFinite(line.time) && line.time * 1000 <= playhead ? index : current;
   }, -1);
@@ -266,61 +318,13 @@ function LyricsBody({ lyrics, song }) {
     <>
       {modes.length > 1 && (
         <div className="lyrics-mode-control">
-          <GlassTabs aria-label="Lyrics display mode" value={mode} onValueChange={value => { setIsPlaying(false); setMode(value); }} options={modes} size="sm" />
+          <GlassTabs aria-label="Lyrics display mode" value={mode} onValueChange={value => { setIsPlaying(value !== "plain" && hasTimedLyrics); setMode(value); }} options={modes} size="sm" />
         </div>
-      )}
-
-      {canPreview && mode !== "plain" && (
-        <section className="lyrics-player" aria-label="Timed lyrics preview">
-          <div className="player-heading">
-            <div className="player-heading-copy">
-              <span className="player-kicker">LYRICS PREVIEW</span>
-              <span className="player-sync-type">{mode === "timed" ? "Word-by-word sync" : "Line-by-line sync"}</span>
-            </div>
-            <span className={"player-status" + (isPlaying ? " is-playing" : "")}>{isPlaying ? "Playing" : "Paused"}</span>
-          </div>
-          <div className="player-controls">
-            <div className="player-transport">
-              <button className="player-skip" type="button" onClick={() => seek(playheadRef.current - 10000)} aria-label="Back ten seconds" title="Back 10 seconds">
-                <Rewind size={17} />
-              </button>
-              <GlassButton
-                size="lg"
-                material="tinted"
-                className="preview-toggle"
-                type="button"
-                onClick={togglePreview}
-                aria-label={isPlaying ? "Pause lyrics preview" : "Play lyrics preview"}
-                aria-pressed={isPlaying}
-                icon={isPlaying ? <Pause size={20} /> : <Play size={20} />}
-              />
-              <button className="player-skip" type="button" onClick={() => seek(playheadRef.current + 10000)} aria-label="Forward ten seconds" title="Forward 10 seconds">
-                <FastForward size={17} />
-              </button>
-            </div>
-            <div className="preview-timeline">
-              <input
-                type="range"
-                min="0"
-                max={duration}
-                step="100"
-                value={Math.min(playhead, duration)}
-                onChange={event => seek(event.target.value)}
-                aria-label="Seek through lyric preview"
-              />
-              <div className="preview-times">
-                <span>{formatDuration(playhead)}</span>
-                <span>{formatDuration(duration)}</span>
-              </div>
-            </div>
-          </div>
-          <p className="player-footnote">Move through the lyrics without playing audio. Select any synced line to jump to it.</p>
-        </section>
       )}
 
       {mode === "timed" && lyrics?.ttml ? (
         <div className="am-lyrics-wrap">
-          <am-lyrics ref={lyricsElement} song-title={song.trackName} song-artist={song.artistName} autoscroll interpolate />
+          <am-lyrics ref={lyricsElement} song-title={song.trackName} song-artist={song.artistName} font-family="'Allo', system-ui, sans-serif" highlight-color="#fff" autoscroll interpolate />
         </div>
       ) : mode === "line" && lines.length ? (
         <div className="fallback-lyrics">
@@ -338,12 +342,11 @@ function LyricsBody({ lyrics, song }) {
         </div>
       ) : (
         <div className="lyrics-empty">
-          <Disc3 size={30} strokeWidth={1.4} />
+          <AppIcon name="album" size={30} />
           <h3>Lyrics aren’t available yet</h3>
           <p>Try another recording or search using the song title and artist.</p>
         </div>
       )}
-      {!canPreview && lyrics?.plainLyrics && <p className="preview-unavailable">Playback preview needs timed lyrics for this track.</p>}
     </>
   );
 }
@@ -357,13 +360,14 @@ function AlbumBackdrop({ song, prefersReducedMotion }) {
       <Kawarp
         src={source}
         autoPlay={!prefersReducedMotion}
-        warpIntensity={0.68}
-        blurPasses={20}
-        animationSpeed={0.38}
-        transitionDuration={1100}
-        saturation={1.22}
-        tintIntensity={0.18}
-        dithering={0.006}
+        warpIntensity={1.0}
+        blurPasses={8}
+        animationSpeed={1.0}
+        transitionDuration={1000}
+        saturation={1.5}
+        tintIntensity={0.15}
+        dithering={0.008}
+        scale={1.0}
         className="ambient-kawarp"
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
       />
@@ -372,11 +376,113 @@ function AlbumBackdrop({ song, prefersReducedMotion }) {
   );
 }
 
+function loadAlbumPalette(source, onPalette) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 32;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) {
+      console.error("Could not create a canvas to sample album artwork colors.");
+      onPalette(null);
+      return;
+    }
+
+    try {
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const hueBins = Array.from({ length: 36 }, () => ({ weight: 0, x: 0, y: 0, saturation: 0 }));
+      let count = 0;
+
+      for (let index = 0; index < pixels.length; index += 4) {
+        if (pixels[index + 3] < 128) continue;
+        const red = pixels[index] / 255;
+        const green = pixels[index + 1] / 255;
+        const blue = pixels[index + 2] / 255;
+        const maximum = Math.max(red, green, blue);
+        const minimum = Math.min(red, green, blue);
+        const chroma = maximum - minimum;
+        const brightness = red * 0.2126 + green * 0.7152 + blue * 0.0722;
+        count += 1;
+        if (chroma < 0.06 || brightness < 0.08 || brightness > 0.98) continue;
+
+        let hue = 0;
+        if (maximum === red) hue = ((green - blue) / chroma) % 6;
+        else if (maximum === green) hue = (blue - red) / chroma + 2;
+        else hue = (red - green) / chroma + 4;
+        hue = (hue * 60 + 360) % 360;
+
+        const lightness = (maximum + minimum) / 2;
+        const saturation = chroma / (1 - Math.abs(2 * lightness - 1));
+        const weight = saturation * (0.35 + brightness * 0.65);
+        const bin = hueBins[Math.floor(hue / 10)];
+        const radians = (hue * Math.PI) / 180;
+        bin.weight += weight;
+        bin.x += Math.cos(radians) * weight;
+        bin.y += Math.sin(radians) * weight;
+        bin.saturation += saturation * weight;
+      }
+
+      if (!count) {
+        console.error("Album artwork did not contain usable colors for the app theme.");
+        onPalette(null);
+        return;
+      }
+
+      const dominant = hueBins.reduce((best, bin) => bin.weight > best.weight ? bin : best, hueBins[0]);
+      const hue = dominant.weight
+        ? (Math.round(Math.atan2(dominant.y, dominant.x) * 180 / Math.PI) + 360) % 360
+        : 220;
+      const saturation = dominant.weight
+        ? Math.round(Math.max(38, Math.min(72, (dominant.saturation / dominant.weight) * 100)))
+        : 38;
+      onPalette({
+        hue,
+        saturation
+      });
+    } catch (error) {
+      console.error("Could not sample album artwork colors for the app theme.", error);
+      onPalette(null);
+    }
+  };
+  image.onerror = () => {
+    console.error("Could not load album artwork colors for the app theme.");
+    onPalette(null);
+  };
+  image.src = source;
+
+  return () => {
+    image.onload = null;
+    image.onerror = null;
+  };
+}
+
+function albumThemeStyle(palette) {
+  if (!palette) return undefined;
+  const { hue, saturation } = palette;
+  return {
+    "--page": `hsl(${hue} 30% 97%)`,
+    "--surface": `hsl(${hue} 24% 99%)`,
+    "--surface-muted": `hsl(${hue} 25% 93%)`,
+    "--text": `hsl(${hue} 24% 15%)`,
+    "--muted": `hsl(${hue} 12% 42%)`,
+    "--faint": `hsl(${hue} 10% 49%)`,
+    "--line": `hsl(${hue} 20% 15% / .12)`,
+    "--accent": `hsl(${hue} ${saturation}% 38%)`,
+    "--accent-soft": `hsl(${hue} ${saturation}% 42% / .14)`,
+    "--album-hue": String(hue),
+    "--album-saturation": `${Math.round(saturation * 0.58)}%`,
+    "--loader-hue": `${hue - 35}deg`,
+    "--lyrics-accent": `hsl(${hue} ${saturation}% 76%)`,
+    colorScheme: "light"
+  };
+}
+
 function App() {
   const prefersReducedMotion = useReducedMotion();
-  const transition = prefersReducedMotion ? { duration: 0.01 } : spring;
-  const [theme, setTheme] = useState(getInitialTheme);
-  const [manualTheme, setManualTheme] = useState(() => getStoredTheme() !== null);
+  const transition = prefersReducedMotion ? { duration: 0.01 } : smoothTransition;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [resultKind, setResultKind] = useState("song");
@@ -397,6 +503,7 @@ function App() {
   const [lastQuery, setLastQuery] = useState("");
   const pageRef = useRef("home");
   const searchAbort = useRef(null);
+  const searchRetryRef = useRef(null);
   const lyricsAbort = useRef(null);
 
   useEffect(() => {
@@ -404,23 +511,12 @@ function App() {
   }, [page]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = theme;
-    root.style.colorScheme = theme;
-    try {
-      if (manualTheme) localStorage.setItem(THEME_KEY, theme);
-      else localStorage.removeItem(THEME_KEY);
-    } catch {}
-  }, [manualTheme, theme]);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const updateFromSystem = event => {
-      if (!manualTheme) setTheme(event.matches ? "dark" : "light");
-    };
-    media.addEventListener?.("change", updateFromSystem);
-    return () => media.removeEventListener?.("change", updateFromSystem);
-  }, [manualTheme]);
+    if (prefersReducedMotion) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [page, prefersReducedMotion]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -431,15 +527,20 @@ function App() {
     return () => controller.abort();
   }, []);
 
+  const handleSearchQueryChange = useCallback(value => {
+    setQuery(value);
+    setSearchError("");
+  }, []);
+
   const runSearch = useCallback(async (term, type = "song", updateUrl = false) => {
-    const value = term.trim();
+    const value = normalizeSearchQuery(term);
     if (!value) return;
     const safeType = ["song", "album", "artist"].includes(type) ? type : "song";
+    searchRetryRef.current = () => runSearch(value, safeType, false);
     searchAbort.current?.abort();
     const controller = new AbortController();
     searchAbort.current = controller;
     setPage("search");
-    setQuery(value);
     setLastQuery(value);
     setSearchType(safeType);
     setResultKind(safeType);
@@ -456,19 +557,25 @@ function App() {
       if (!Array.isArray(data?.results)) throw new Error("The music catalogue returned an unexpected response.");
       setResults(safeType === "song" ? data.results.map(normalizeSong).filter(Boolean) : data.results);
     } catch (error) {
-      if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(error.message || "Search failed. Please try again.");
+      if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(getSearchErrorMessage(error, "Search failed. Please try again."));
     } finally {
       if (!controller.signal.aborted) setSearchBusy(false);
     }
   }, []);
 
-  const browseArtist = useCallback(async artist => {
+  const browseArtist = useCallback(async (artist, updateUrl = true) => {
     const id = artist?.artistId || artist?.id;
     if (!id) {
+      searchRetryRef.current = null;
+      searchAbort.current?.abort();
+      searchAbort.current = null;
+      setSearchBusy(false);
+      setResults([]);
       setSearchError("This artist does not have a catalogue ID.");
       setPage("search");
       return;
     }
+    searchRetryRef.current = () => browseArtist(artist, false);
     searchAbort.current?.abort();
     const controller = new AbortController();
     searchAbort.current = controller;
@@ -481,26 +588,31 @@ function App() {
     setResultHeading("Albums by " + name);
     setSearchType("album");
     setLastQuery(name);
-    setQuery(name);
-    window.history.pushState({ page: "search" }, "", "/?q=" + encodeURIComponent(name) + "&type=album");
+    if (updateUrl) window.history.pushState({ page: "search" }, "", "/?q=" + encodeURIComponent(name) + "&type=album");
     try {
       const data = await getArtistAlbums(id, controller.signal);
       const albums = (Array.isArray(data?.results) ? data.results : []).filter(item => item?.collectionId || item?.collectionName || item?.album);
       setResults(albums);
     } catch (error) {
-      if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(error.message || "Could not load this artist’s albums.");
+      if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(getSearchErrorMessage(error, "Could not load this artist’s albums."));
     } finally {
       if (!controller.signal.aborted) setSearchBusy(false);
     }
   }, []);
 
-  const browseAlbum = useCallback(async album => {
+  const browseAlbum = useCallback(async (album, updateUrl = true) => {
     const id = album?.collectionId || album?.id;
     if (!id) {
+      searchRetryRef.current = null;
+      searchAbort.current?.abort();
+      searchAbort.current = null;
+      setSearchBusy(false);
+      setResults([]);
       setSearchError("This album does not have a catalogue ID.");
       setPage("search");
       return;
     }
+    searchRetryRef.current = () => browseAlbum(album, false);
     searchAbort.current?.abort();
     const controller = new AbortController();
     searchAbort.current = controller;
@@ -513,14 +625,13 @@ function App() {
     setResultHeading(name);
     setSearchType("song");
     setLastQuery(name);
-    setQuery(name);
-    window.history.pushState({ page: "search" }, "", "/?q=" + encodeURIComponent(name) + "&type=song");
+    if (updateUrl) window.history.pushState({ page: "search" }, "", "/?q=" + encodeURIComponent(name) + "&type=song");
     try {
       const data = await getAlbumTracks(id, controller.signal);
       const songs = (Array.isArray(data?.results) ? data.results : []).filter(item => item?.trackId || item?.trackName || item?.track);
       setResults(songs.map(normalizeSong).filter(Boolean));
     } catch (error) {
-      if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(error.message || "Could not load this album’s tracks.");
+      if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(getSearchErrorMessage(error, "Could not load this album’s tracks."));
     } finally {
       if (!controller.signal.aborted) setSearchBusy(false);
     }
@@ -530,6 +641,7 @@ function App() {
     const normalized = normalizeSong(song);
     if (!normalized) return;
     if (pageRef.current !== "lyrics") setReturnPage(pageRef.current === "search" ? "search" : "home");
+    setQuery("");
     lyricsAbort.current?.abort();
     const controller = new AbortController();
     lyricsAbort.current = controller;
@@ -547,7 +659,7 @@ function App() {
       window.history.pushState({ page: "lyrics" }, "", "/?" + params.toString());
     }
     setRecent(previous => {
-      const next = [normalized, ...previous.filter(item => item.trackId !== normalized.trackId || item.trackName !== normalized.trackName)].slice(0, 6);
+      const next = dedupeRecentSongs([normalized, ...previous]);
       try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch {}
       return next;
     });
@@ -623,15 +735,53 @@ function App() {
     artworkUrl100: item.artworkUrl,
     trackId: item.id,
     releaseDate: item.releaseDate,
-    trackTimeMillis: item.trackTimeMillis
+    trackTimeMillis: item.trackTimeMillis,
+    durationMs: item.durationMs,
+    duration: item.duration
   })).filter(Boolean);
 
-  const toggleTheme = () => {
-    setManualTheme(true);
-    setTheme(current => current === "dark" ? "light" : "dark");
-  };
-
   const backgroundSong = selectedSong || recent[0] || popularSongs[0];
+  const backgroundSource = artworkUrl(backgroundSong?.artworkUrl100 || backgroundSong?.artworkUrl, 1200);
+  const [albumPalette, setAlbumPalette] = useState(null);
+
+  useEffect(() => {
+    if (!backgroundSource) {
+      setAlbumPalette(null);
+      return undefined;
+    }
+    return loadAlbumPalette(backgroundSource, setAlbumPalette);
+  }, [backgroundSource]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const themeStyle = albumThemeStyle(albumPalette);
+    const previousTheme = root.getAttribute("data-theme");
+    const previousColorScheme = root.style.colorScheme;
+    const themeProperties = ["--page", "--surface", "--surface-muted", "--text", "--muted", "--faint", "--line", "--accent", "--accent-soft", "--album-hue", "--album-saturation", "--loader-hue", "--lyrics-accent"];
+    const previousProperties = themeProperties.map(property => [property, root.style.getPropertyValue(property)]);
+
+    if (themeStyle) {
+      root.dataset.theme = "light";
+      for (const [property, value] of Object.entries(themeStyle)) {
+        if (property.startsWith("--")) root.style.setProperty(property, value);
+      }
+      root.style.colorScheme = themeStyle.colorScheme;
+    } else {
+      root.removeAttribute("data-theme");
+      for (const property of themeProperties) root.style.removeProperty(property);
+      root.style.colorScheme = "";
+    }
+
+    return () => {
+      if (previousTheme === null) root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", previousTheme);
+      root.style.colorScheme = previousColorScheme;
+      for (const [property, value] of previousProperties) {
+        if (value) root.style.setProperty(property, value);
+        else root.style.removeProperty(property);
+      }
+    };
+  }, [albumPalette]);
 
   return (
     <div className="app-shell">
@@ -639,27 +789,23 @@ function App() {
       <header className="topbar">
         <button type="button" className="brand" onClick={goHome} aria-label="Lyrics home">lyrics<span>.</span></button>
         <div className="top-actions">
-          <GlassButton
-            size="md"
-            material="tinted"
-            className="theme-toggle"
-            type="button"
-            onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Switch to light appearance" : "Switch to dark appearance"}
-            title={theme === "dark" ? "Light appearance" : "Dark appearance"}
-            icon={theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-          />
-          <a className="api-link" href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">API <ArrowUpRight size={14} /></a>
+          <GlassButton asChild size="sm" className="api-link">
+            <a href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">API <AppIcon name="arrow_outward" size={14} /></a>
+          </GlassButton>
         </div>
       </header>
 
       <main>
         <AnimatePresence mode="wait" initial={false}>
           {page === "home" && (
-            <motion.section key="home" className="home-view" initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={transition}>
+            <motion.section key="home" className="home-view" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }} transition={transition}>
               <div className="hero">
+                <div className="hero-copy">
+                  <h1>Search lyrics.</h1>
+                  <p className="hero-description">Find lyrics by song, artist, or album.</p>
+                </div>
                 <SearchBox
-                  onChange={setQuery}
+                  onChange={handleSearchQueryChange}
                   onSelect={selectSong}
                   onSearch={(term, type) => runSearch(term, type, true)}
                   onBrowseAlbum={browseAlbum}
@@ -671,7 +817,9 @@ function App() {
                 <section className="content-section recent-section">
                   <div className="section-heading"><h2>Recently opened</h2></div>
                   <div className="song-list">
-                    {recent.slice(0, 4).map((song, index) => <SongRow key={song.trackId || song.trackName + "-" + index} song={song} onSelect={selectSong} />)}
+                    <AnimatePresence initial={false}>
+                      {recent.slice(0, 4).map((song, index) => <SongRow key={song.trackId || song.trackName + "-" + index} song={song} onSelect={selectSong} />)}
+                    </AnimatePresence>
                   </div>
                 </section>
               )}
@@ -679,12 +827,21 @@ function App() {
               <section className="content-section popular-section">
                 <div className="section-heading"><h2>Popular</h2></div>
                 {topLoading ? (
-                  <div className="loading-state" role="status" aria-label="Loading popular music"><img className="app-loader" src="/loading.svg" alt="" width="48" height="48" /></div>
+                  <div className="song-list skeleton-list" role="status" aria-label="Loading popular music">
+                    {Array.from({ length: 4 }, (_, index) => (
+                      <div className="song-skeleton" aria-hidden="true" key={index}>
+                        <span className="skeleton-artwork" />
+                        <span className="skeleton-copy"><i /><i /></span>
+                      </div>
+                    ))}
+                  </div>
                 ) : popularSongs.length === 0 ? (
-                  <div className="state-panel"><Disc3 size={25} /><h3>Popular music is unavailable</h3><p>{topError || "The music catalogue did not return chart entries."}</p></div>
+                  <div className="state-panel"><AppIcon name="album" size={25} /><h3>Popular music is unavailable</h3><p>{topError || "The music catalogue did not return chart entries."}</p></div>
                 ) : (
                   <div className="song-list">
-                    {popularSongs.slice(0, 8).map((song, index) => <SongRow key={song.trackId || song.trackName + "-" + index} song={song} onSelect={selectSong} />)}
+                    <AnimatePresence initial={false}>
+                      {popularSongs.slice(0, 8).map((song, index) => <SongRow key={song.trackId || song.trackName + "-" + index} song={song} onSelect={selectSong} />)}
+                    </AnimatePresence>
                   </div>
                 )}
               </section>
@@ -692,15 +849,15 @@ function App() {
           )}
 
           {page === "search" && (
-            <motion.section key="search" className="search-view" initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={transition}>
+            <motion.section key="search" className="search-view" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }} transition={transition}>
               <div className="search-page-heading">
-                <button className="back-link" type="button" onClick={goHome}><ArrowLeft size={16} /> Discover</button>
+                <GlassButton size="sm" className="back-link" type="button" onClick={goHome} icon={<AppIcon name="arrow_back" size={14} />} iconPosition="start">Discover</GlassButton>
                 <h1>{resultHeading}</h1>
                 <p className="search-count">{searchBusy ? "Searching…" : results.length + (resultKind === "song" ? " songs" : resultKind === "album" ? " albums" : " artists") + (lastQuery ? " for “" + lastQuery + "”" : "")}</p>
               </div>
               <SearchBox
                 compact
-                onChange={setQuery}
+                onChange={handleSearchQueryChange}
                 onSelect={selectSong}
                 onSearch={(term, type) => runSearch(term, type, true)}
                 onBrowseAlbum={browseAlbum}
@@ -708,22 +865,24 @@ function App() {
               />
               {searchError && (
                 <div className="state-panel state-error">
-                  <Search size={25} />
+                  <AppIcon name="search" size={25} />
                   <h3>Search didn’t work</h3>
                   <p>{searchError}</p>
-                  <button className="text-action" type="button" onClick={() => runSearch(lastQuery || query, searchType, false)}>Try again <ArrowUpRight size={14} /></button>
+                  {searchRetryRef.current && <button className="text-action" type="button" onClick={() => searchRetryRef.current?.()}>Try again <AppIcon name="arrow_outward" size={14} /></button>}
                 </div>
               )}
-              {searchBusy && <div className="loading-state" role="status" aria-label="Searching music"><img className="app-loader" src="/loading.svg" alt="" width="48" height="48" /></div>}
+              {searchBusy && <div className="loading-state" role="status" aria-label="Searching music"><AppLoader /></div>}
               {!searchBusy && !searchError && results.length === 0 && (
-                <div className="state-panel"><Search size={25} /><h3>No results found</h3><p>Try a different spelling or choose another search layer.</p></div>
+                <div className="state-panel"><AppIcon name="search" size={25} /><h3>No results found</h3><p>Try a different spelling or choose another search layer.</p></div>
               )}
               {!searchBusy && results.length > 0 && (
                 <div className="results-panel">
                   <div className="song-list">
-                    {resultKind === "song"
-                      ? results.map((song, index) => <SongRow key={song.trackId || song.trackName + "-" + index} song={song} onSelect={selectSong} />)
-                      : results.map((item, index) => <CatalogRow key={(item.artistId || item.collectionId || item.id || catalogTitle(item, resultKind)) + "-" + index} item={item} type={resultKind} onSelect={resultKind === "artist" ? browseArtist : browseAlbum} />)}
+                    <AnimatePresence initial={false}>
+                      {resultKind === "song"
+                        ? results.map((song, index) => <SongRow key={song.trackId || song.trackName + "-" + index} song={song} onSelect={selectSong} />)
+                        : results.map((item, index) => <CatalogRow key={(item.artistId || item.collectionId || item.id || catalogTitle(item, resultKind)) + "-" + index} item={item} type={resultKind} onSelect={resultKind === "artist" ? browseArtist : browseAlbum} />)}
+                    </AnimatePresence>
                   </div>
                 </div>
               )}
@@ -731,8 +890,8 @@ function App() {
           )}
 
           {page === "lyrics" && selectedSong && (
-            <motion.section key="lyrics" className="lyrics-view" initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={transition}>
-              <button className="back-link lyrics-back" type="button" onClick={goBackToResults}><ArrowLeft size={16} /> {returnPage === "search" ? "Back to results" : "Discover"}</button>
+            <motion.section key="lyrics" className="lyrics-view" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }} transition={transition}>
+              <GlassButton size="sm" className="back-link lyrics-back" type="button" onClick={goBackToResults} icon={<AppIcon name="arrow_back" size={14} />} iconPosition="start">{returnPage === "search" ? "Back to results" : "Discover"}</GlassButton>
               <div className="lyrics-layout">
                 <aside className="song-aside">
                   <div className="cover-shadow"><Artwork song={selectedSong} className="cover-art" size={800} /></div>
@@ -743,22 +902,28 @@ function App() {
                     {selectedSong.trackTimeMillis > 0 && <span className="song-duration">{formatDuration(selectedSong.trackTimeMillis)}</span>}
                   </div>
                 </aside>
-                <section className="lyrics-panel" aria-label="Song lyrics">
+                <motion.section
+                  key={selectedSong.trackId || selectedSong.trackName}
+                  className="lyrics-panel"
+                  aria-label="Song lyrics"
+                  initial={{ opacity: 0, scale: 0.99, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={transition}
+                >
                   <div className="lyrics-panel-heading">
                     <h2>Lyrics</h2>
-                    <span className="lyrics-source">Timed display when available</span>
                   </div>
-                  {lyricsBusy && <div className="lyrics-loading" role="status"><img className="app-loader" src="/loading.svg" alt="" width="48" height="48" /><p>Finding lyrics…</p></div>}
+                  {lyricsBusy && <div className="lyrics-loading" role="status"><AppLoader /><p>Finding lyrics…</p></div>}
                   {!lyricsBusy && lyricsError && (
-                    <div className="state-panel state-error">
-                      <Disc3 size={26} />
+                    <div className="state-panel state-error lyrics-error">
+                      <AppIcon name="album" size={26} />
                       <h3>Lyrics unavailable</h3>
                       <p>{lyricsError}</p>
-                      <button className="text-action" type="button" onClick={() => selectSong(selectedSong, false)}>Try again <ArrowUpRight size={14} /></button>
+                      <button className="text-action" type="button" onClick={() => selectSong(selectedSong, false)}>Try again <AppIcon name="arrow_outward" size={14} /></button>
                     </div>
                   )}
                   {!lyricsBusy && !lyricsError && lyrics && <LyricsBody key={selectedSong.trackId || selectedSong.trackName} lyrics={lyrics} song={selectedSong} />}
-                </section>
+                </motion.section>
               </div>
             </motion.section>
           )}
@@ -767,7 +932,7 @@ function App() {
 
       <footer className="footer">
         <a href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">Open source</a>
-        <span>Lyrics, without the clutter.</span>
+        <span>Made with &lt;3 adi</span>
       </footer>
     </div>
   );

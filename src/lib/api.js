@@ -59,13 +59,20 @@ export function artworkUrl(url, size = 600) {
 
 export function normalizeSong(song) {
   if (!song) return null;
+  const durationValues = [
+    song.trackTimeMillis,
+    song.durationMs,
+    Number(song.duration) * 1000
+  ].map(Number);
+  const trackTimeMillis = durationValues.find(value => Number.isFinite(value) && value > 0) || null;
   return {
     ...song,
     trackName: song.trackName || song.track || song.name || "Untitled",
     artistName: song.artistName || song.artist || "Unknown artist",
     collectionName: song.collectionName || song.album || "",
     artworkUrl100: song.artworkUrl100 || song.artworkUrl || "",
-    trackId: song.trackId || song.id || null
+    trackId: song.trackId || song.id || null,
+    trackTimeMillis
   };
 }
 

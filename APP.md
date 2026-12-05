@@ -38,6 +38,10 @@ TTML responses are passed directly to [am-lyrics](https://github.com/binimum/am-
 
 The app installs the official Liquid Glass component kit and the dedicated Search component registry during `npm run dev` and `npm run build`. Search uses the upstream WebGL2 component and UI SDK keyboard, result-list and accessibility behaviour rather than a CSS imitation. The search field offers live song suggestions and a full-catalog search action.
 
+[Kawarp](https://kawarp.betterlyrics.org/) renders an ambient background from the current album artwork with warp 1.0, 8 blur passes, speed 1.0, a 1-second transition, saturation 1.5, tint intensity 15%, dithering 0.008, and scale 1.0. Accent colors, the dark lyrics-card tint, and loader adapt to the artwork while the surrounding interface keeps a consistent light palette; lyric text stays white.
+
+UI icons use the Material Symbols Rounded font from the [resources repository](https://github.com/adidotzip/resources/tree/main/Icons). Its Apache 2.0 license is included at [public/fonts/MaterialSymbolsRounded-LICENSE.txt](./public/fonts/MaterialSymbolsRounded-LICENSE.txt).
+
 ## Existing API
 
 The existing `api/index.js` implementation and its provider logic are unchanged. The API remains the source of truth for music metadata and lyrics.

@@ -845,17 +845,25 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
   const scoreItem = item => {
     const normalized = normalizeItunesCatalogItem(item);
     if (!normalized) return -100;
-    const name = normalizedKey(type === "artist" ? normalized.artist : type === "album" ? normalized.album : normalized.track || normalized.album || normalized.artist);
+    const names = type === "artist" ? [normalized.artist]
+      : type === "album" ? [normalized.album]
+      : [normalized.track, normalized.album];
     const artist = normalizedKey(normalized.artist || "");
-    let score = 0;
-    if (name === normalizedTerm) score += 100;
-    else if (name.startsWith(normalizedTerm)) score += 60;
-    else if (name.includes(normalizedTerm)) score += 35;
-    else {
-      const tokens = normalizedTerm.split(" ").filter(Boolean);
-      const hits = tokens.filter(token => name.includes(token)).length;
-      score += tokens.length ? (hits / tokens.length) * 20 - 20 : 0;
-    }
+    const nameScore = names.reduce((best, value) => {
+      const name = normalizedKey(value || "");
+      if (!name) return best;
+      let candidate = 0;
+      if (name === normalizedTerm) candidate = 100;
+      else if (name.startsWith(normalizedTerm)) candidate = 60;
+      else if (name.includes(normalizedTerm)) candidate = 35;
+      else {
+        const tokens = normalizedTerm.split(" ").filter(Boolean);
+        const hits = tokens.filter(token => name.includes(token)).length;
+        candidate = tokens.length ? (hits / tokens.length) * 20 - 20 : 0;
+      }
+      return Math.max(best, candidate);
+    }, -100);
+    let score = nameScore;
     if (type !== "artist" && artist === normalizedTerm) score += 12;
     else if (type !== "artist" && artist.includes(normalizedTerm)) score += 6;
     return score;
@@ -902,23 +910,45 @@ async function getItunesTop(type = "songs", country = "us", limit = 25) {
   const data = await request(`https://rss.marketingtools.apple.com/api/v2/${safeCountry}/music/most-played/${safeLimit}/${type}.json`);
   const feed = data?.feed || {};
   const results = Array.isArray(feed.results) ? feed.results : [];
+  const songs = results.map(item => ({
+    id: item.id || null,
+    type: item.type || type.replace(/s$/, ""),
+    track: item.name || null,
+    artist: item.artistName || null,
+    album: item.name && type === "albums" ? item.name : null,
+    artworkUrl: firstString(item.artworkUrl100, item.artwork?.url),
+    url: firstString(item.url),
+    releaseDate: firstString(item.releaseDate),
+    genres: Array.isArray(item.genres) ? item.genres.map(genre => genre.name).filter(Boolean) : []
+  }));
+  if (type === "songs" && songs.length) {
+    const ids = songs.map(item => item.id).filter(id => /^\d+$/.test(String(id || "")));
+    if (ids.length) {
+      try {
+        const params = new URLSearchParams({ id: ids.join(","), country: safeCountry });
+        const lookup = await request(`https://itunes.apple.com/lookup?${params}`);
+        const durations = new Map((Array.isArray(lookup?.results) ? lookup.results : [])
+          .filter(item => item?.trackId && Number(item.trackTimeMillis) > 0)
+          .map(item => [String(item.trackId), Number(item.trackTimeMillis)]));
+        for (const song of songs) {
+          const durationMs = durations.get(String(song.id));
+          if (durationMs) {
+            song.durationMs = durationMs;
+            song.duration = durationMs / 1000;
+          }
+        }
+      } catch (error) {
+        console.warn("Could not load chart song durations:", error?.message || "unknown error");
+      }
+    }
+  }
   return {
     country: safeCountry.toUpperCase(),
     type,
     title: firstString(feed.title),
     updated: firstString(feed.updated),
-    resultCount: results.length,
-    results: results.map(item => ({
-      id: item.id || null,
-      type: item.type || type.replace(/s$/, ""),
-      track: item.name || null,
-      artist: item.artistName || null,
-      album: item.name && type === "albums" ? item.name : null,
-      artworkUrl: firstString(item.artworkUrl100, item.artwork?.url),
-      url: firstString(item.url),
-      releaseDate: firstString(item.releaseDate),
-      genres: Array.isArray(item.genres) ? item.genres.map(genre => genre.name).filter(Boolean) : []
-    }))
+    resultCount: songs.length,
+    results: songs
   };
 }
 
