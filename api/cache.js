@@ -1,0 +1,179 @@
+import { createClient } from "@libsql/client";
+import lyricsHandler from "./index.js";
+
+const TURSO_URL = "libsql://lyrics-adidotzip.aws-ap-south-1.turso.io";
+let client;
+let schemaPromise;
+
+function database() {
+  if (!process.env.T) return null;
+  if (!client) client = createClient({ url: TURSO_URL, authToken: process.env.T });
+  return client;
+}
+
+async function ensureSchema(db) {
+  if (!schemaPromise) {
+    schemaPromise = Promise.all([
+      db.execute(`CREATE TABLE IF NOT EXISTS lyrics_cache (
+        cache_key TEXT PRIMARY KEY,
+        response_json TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`),
+      db.execute(`CREATE TABLE IF NOT EXISTS music_chart_cache (
+        cache_key TEXT PRIMARY KEY,
+        response_json TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`)
+    ]).catch(error => {
+      schemaPromise = null;
+      throw error;
+    });
+  }
+  await schemaPromise;
+}
+
+function normalized(value) {
+  return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function lyricsKey(url) {
+  const p = url.searchParams;
+  const isrc = String(p.get("isrc") || "").trim().toUpperCase();
+  const track = normalized(p.get("track") || p.get("title") || p.get("q"));
+  const artist = normalized(p.get("artist"));
+  const album = normalized(p.get("album"));
+  if (!isrc && !track) return null;
+  return ["lyrics", isrc || track, artist, album,
+    normalized(p.get("provider")), normalized(p.get("prefer") || "word")].join("|");
+}
+
+function chartKey(url) {
+  const p = url.searchParams;
+  return ["chart", (p.get("type") || "songs").toLowerCase(),
+    (p.get("country") || "US").toUpperCase(), p.get("limit") || "25"].join("|");
+}
+
+async function readLyrics(db, key) {
+  const result = await db.execute({
+    sql: "SELECT response_json FROM lyrics_cache WHERE cache_key = ? LIMIT 1",
+    args: [key]
+  });
+  const raw = result.rows?.[0]?.response_json;
+  return raw ? JSON.parse(String(raw)) : null;
+}
+
+async function writeLyrics(db, key, payload) {
+  await db.execute({
+    sql: `INSERT INTO lyrics_cache (cache_key, response_json, created_at)
+      VALUES (?, ?, datetime('now'))
+      ON CONFLICT(cache_key) DO UPDATE SET
+        response_json = excluded.response_json, created_at = datetime('now')`,
+    args: [key, JSON.stringify(payload)]
+  });
+}
+
+async function readChart(db, key) {
+  const result = await db.execute({
+    sql: "SELECT response_json FROM music_chart_cache WHERE cache_key = ? AND expires_at > datetime('now') LIMIT 1",
+    args: [key]
+  });
+  const raw = result.rows?.[0]?.response_json;
+  return raw ? JSON.parse(String(raw)) : null;
+}
+
+async function writeChart(db, key, payload) {
+  await db.execute({
+    sql: `INSERT INTO music_chart_cache (cache_key, response_json, expires_at, created_at)
+      VALUES (?, ?, datetime('now', '+20 minutes'), datetime('now'))
+      ON CONFLICT(cache_key) DO UPDATE SET
+        response_json = excluded.response_json,
+        expires_at = excluded.expires_at,
+        created_at = datetime('now')`,
+    args: [key, JSON.stringify(payload)]
+  });
+}
+
+function send(res, status, payload, headers = {}) {
+  res.statusCode = status;
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.setHeader("cache-control", "public, max-age=60, stale-while-revalidate=300");
+  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+  res.end(JSON.stringify(payload, null, 2));
+}
+
+export default async function handler(req, res) {
+  const url = new URL(req.url, "https://lyrics.adi.rest");
+  const isLyrics = ["/api/lyrics", "/lyrics", "/api/search", "/search"].includes(url.pathname);
+  const isChart = ["/api/music/top", "/music/top"].includes(url.pathname);
+  if (req.method !== "GET" || (!isLyrics && !isChart)) {
+    return lyricsHandler(req, res);
+  }
+
+  let db = null;
+  try {
+    db = database();
+    if (db) await ensureSchema(db);
+  } catch (error) {
+    console.warn("Turso cache initialization failed:", error?.message || "unknown error");
+    db = null;
+  }
+
+  if (db && isLyrics) {
+    const key = lyricsKey(url);
+    if (key) {
+      try {
+        const cached = await readLyrics(db, key);
+        if (cached?.found && cached?.lyrics) {
+          return send(res, 200, { ...cached, cached: true }, { "x-lyrics-cache": "HIT" });
+        }
+      } catch (error) {
+        console.warn("Turso lyrics cache read failed:", error?.message || "unknown error");
+      }
+    }
+  }
+
+  if (db && isChart) {
+    const key = chartKey(url);
+    try {
+      const cached = await readChart(db, key);
+      if (cached) return send(res, 200, { ...cached, cached: true }, { "x-music-chart-cache": "HIT" });
+    } catch (error) {
+      console.warn("Turso chart cache read failed:", error?.message || "unknown error");
+    }
+  }
+
+  const captured = {
+    statusCode: 200,
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    end(body) { this.body = body; }
+  };
+
+  try {
+    await lyricsHandler(req, captured);
+    res.statusCode = captured.statusCode;
+    for (const [name, value] of Object.entries(captured.headers)) res.setHeader(name, value);
+    res.setHeader(isLyrics ? "x-lyrics-cache" : "x-music-chart-cache", "MISS");
+    res.end(captured.body || "");
+
+    if (!db || captured.statusCode !== 200 || !captured.body) return;
+    let payload;
+    try { payload = JSON.parse(captured.body); } catch { return; }
+
+    if (isLyrics && payload?.found && payload?.lyrics) {
+      const key = lyricsKey(url);
+      if (key) {
+        try { await writeLyrics(db, key, payload); }
+        catch (error) { console.warn("Turso lyrics cache write failed:", error?.message || "unknown error"); }
+      }
+    } else if (isChart && Array.isArray(payload?.results) && payload.results.length) {
+      try { await writeChart(db, chartKey(url), payload); }
+      catch (error) { console.warn("Turso chart cache write failed:", error?.message || "unknown error"); }
+    }
+  } catch (error) {
+    console.error("Lyrics cache middleware failed:", error);
+    if (!res.headersSent) send(res, 500, { error: "internal_error", message: "The lyrics API encountered an unexpected error." });
+  }
+}
