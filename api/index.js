@@ -951,7 +951,7 @@ function normalizeItunesCatalogItem(item) {
     trackId: item.trackId ?? null,
     artistId: item.artistId ?? null,
     collectionId: item.collectionId ?? null,
-    artworkUrl: artwork?.replace(/\\d+x\\d+bb\\./i, "600x600bb.") || null,
+    artworkUrl: artwork?.replace(/\d+x\d+bb\./i, "600x600bb.") || null,
     artworkUrl100: firstString(item.artworkUrl100),
     previewUrl: firstString(item.previewUrl),
     trackUrl: firstString(item.trackViewUrl),
@@ -991,40 +991,50 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
   const data = await request(`https://itunes.apple.com/search?${params}`);
   const rawResults = Array.isArray(data?.results) ? data.results : [];
   const normalizedTerm = normalizedKey(term);
+  const tokens = normalizedTerm.split(" ").filter(Boolean);
+
+  const fieldScore = value => {
+    const field = normalizedKey(value || "");
+    if (!field) return 0;
+    if (field === normalizedTerm) return 100;
+    if (field.startsWith(normalizedTerm)) return 75;
+    if (field.includes(normalizedTerm)) return 60;
+    const matched = tokens.filter(token => field.includes(token)).length;
+    return tokens.length ? (matched / tokens.length) * 45 : 0;
+  };
+
   const scoreItem = item => {
     const normalized = normalizeItunesCatalogItem(item);
-    if (!normalized) return -100;
-    const names = type === "artist" ? [normalized.artist]
-      : type === "album" ? [normalized.album]
-      : [normalized.track, normalized.album];
-    const artist = normalizedKey(normalized.artist || "");
-    const nameScore = names.reduce((best, value) => {
-      const name = normalizedKey(value || "");
-      if (!name) return best;
-      let candidate = 0;
-      if (name === normalizedTerm) candidate = 100;
-      else if (name.startsWith(normalizedTerm)) candidate = 60;
-      else if (name.includes(normalizedTerm)) candidate = 35;
-      else {
-        const tokens = normalizedTerm.split(" ").filter(Boolean);
-        const hits = tokens.filter(token => name.includes(token)).length;
-        candidate = tokens.length ? (hits / tokens.length) * 20 - 20 : 0;
-      }
-      return Math.max(best, candidate);
-    }, -100);
-    let score = nameScore;
-    if (type !== "artist" && artist === normalizedTerm) score += 12;
-    else if (type !== "artist" && artist.includes(normalizedTerm)) score += 6;
-    return score;
+    if (!normalized) return -1;
+    const trackScore = fieldScore(normalized.track);
+    const albumScore = fieldScore(normalized.album);
+    const artistScore = fieldScore(normalized.artist);
+
+    if (type === "artist") return artistScore;
+    if (type === "album") {
+      const combined = fieldScore([normalized.album, normalized.artist].filter(Boolean).join(" "));
+      return Math.max(albumScore, combined, artistScore > 0 ? artistScore * 0.8 : 0);
+    }
+
+    // Song searches must match the artist as well as the track/album. This
+    // allows queries such as "The Weeknd" and "Blinding Lights The Weeknd".
+    const combined = fieldScore([normalized.track, normalized.artist, normalized.album]
+      .filter(Boolean).join(" "));
+    return Math.max(trackScore, albumScore, artistScore, combined);
   };
-  const ranked = rawResults.map(item => ({ item, score: scoreItem(item), normalized: normalizeItunesCatalogItem(item) }))
+
+  const ranked = rawResults.map(item => ({
+    item,
+    score: scoreItem(item),
+    normalized: normalizeItunesCatalogItem(item)
+  }))
     .filter(entry => entry.score > 0)
     .sort((a, b) => b.score - a.score);
 
-  // Artist search is especially prone to unrelated near-matches. Only return
-  // the exact artist name when the caller explicitly requests type=artist.
+  // For explicit artist searches, retain exact and meaningful partial artist
+  // matches, but don't require the entire query to equal the artist name.
   const filtered = type === "artist"
-    ? ranked.filter(entry => normalizedKey(entry.normalized?.artist || "") === normalizedTerm)
+    ? ranked.filter(entry => fieldScore(entry.normalized?.artist) > 0)
     : ranked;
   const results = filtered.slice(0, Math.max(1, Math.min(50, limit)))
     .map(entry => {
