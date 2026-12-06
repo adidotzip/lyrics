@@ -676,6 +676,7 @@ function App() {
   const [contributionLyrics, setContributionLyrics] = useState("");
   const [contributionBusy, setContributionBusy] = useState(false);
   const [contributionMessage, setContributionMessage] = useState("");
+  const contributionValidation = useMemo(() => validateCommunityLyrics(contributionLyrics), [contributionLyrics]);
   const [page, setPage] = useState("home");
   const [navHidden, setNavHidden] = useState(false);
   const [returnPage, setReturnPage] = useState("home");
@@ -1303,18 +1304,18 @@ function App() {
                               placeholder={"Paste lyrics here…\n\n[Verse 1]\nYour lyrics go here"}
                               rows={9}
                               maxLength={30000}
-                              aria-invalid={Boolean(contributionLyrics.trim() && !validateCommunityLyrics(contributionLyrics).valid)}
+                              aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
                               required
                             />
                             <div className="community-lyrics-meta">
                               <span>{contributionLyrics.length.toLocaleString()} / 30,000</span>
                               <span>No links, HTML, or code</span>
                             </div>
-                            {contributionLyrics.trim() && !validateCommunityLyrics(contributionLyrics).valid && <p className="community-lyrics-validation" role="alert">{validateCommunityLyrics(contributionLyrics).message}</p>}
+                            {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
                             {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
                             <GlassDialogFooter>
                               <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
-                              <button className="community-lyrics-submit" type="submit" disabled={contributionBusy || !validateCommunityLyrics(contributionLyrics).valid}>
+                              <button className="community-lyrics-submit" type="submit" disabled={contributionBusy || !contributionValidation.valid}>
                                 {contributionBusy ? "Saving…" : "Submit lyrics"}
                               </button>
                             </GlassDialogFooter>
