@@ -1041,7 +1041,7 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
     // allows queries such as "The Weeknd" and "Blinding Lights The Weeknd".
     const combined = fieldScore([normalized.track, normalized.artist, normalized.album]
       .filter(Boolean).join(" "));
-    return Math.max(trackScore, albumScore, artistScore, combined);
+    return Math.max(trackScore, albumScore, artistScore, artistScore > 0 ? combined : 0);
   };
 
   const ranked = rawResults.map(item => ({
