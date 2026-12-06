@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 function firstString(...values) {
   for (const value of values) {
     if (typeof value === "string" && value.trim()) return value.trim();
@@ -227,18 +229,37 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const root = "https://apic-desktop.musixmatch.com/ws/1.1";
         const appId = "web-desktop-app-v1.0";
         const headers = { "user-agent": "Mozilla/5.0", referer: "https://www.musixmatch.com/", origin: "https://www.musixmatch.com" };
-        const tokenResponse = await request(`${root}/token.get?app_id=${appId}`, { headers });
+        let signingSecret = null;
+        try {
+          const page = await request("https://www.musixmatch.com/search", { headers });
+          const scriptPath = typeof page === "string" ? page.match(/src=["\']([^"\']*\\/static\\/chunks\\/[^"\']*_app[^"\']*\\.js)["\']/)?.[1] : null;
+          if (scriptPath) {
+            const scriptUrl = scriptPath.startsWith("http") ? scriptPath : new URL(scriptPath, "https://www.musixmatch.com").toString();
+            const script = await request(scriptUrl, { headers });
+            const encoded = typeof script === "string" ? script.match(/from\\(["\']([A-Za-z0-9+/=]+)["\']\\)\\s*\\.split/)?.[1] : null;
+            if (encoded) signingSecret = Buffer.from(encoded.split("").reverse().join(""), "base64").toString("utf8");
+          }
+        } catch {}
+        const signed = url => {
+          if (!signingSecret) return url;
+          const date = new Date();
+          const day = `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, "0")}${String(date.getUTCDate()).padStart(2, "0")}`;
+          const signature = createHmac("sha256", signingSecret).update(`${url}${day}`).digest("base64");
+          return `${url}&signature=${encodeURIComponent(signature)}&signature_protocol=sha256`;
+        };
+        const call = url => request(signed(url), { headers });
+        const tokenResponse = await call(`${root}/token.get?app_id=${appId}`);
         const userToken = firstString(tokenResponse?.message?.body?.user_token);
         if (!userToken) return [];
         const params = new URLSearchParams({ app_id: appId, usertoken: userToken, q: query, page_size: "5", page: "1", s_track_rating: "desc", f_has_lyrics: "1" });
-        const search = await request(`${root}/track.search?${params}`, { headers });
+        const search = await call(`${root}/track.search?${params}`);
         const tracks = search?.message?.body?.track_list || [];
         if (!Array.isArray(tracks)) return [];
         const matches = await Promise.allSettled(tracks.slice(0, 5).map(async entry => {
           const track = entry.track || {};
           if (!track.track_id) return [];
           const lyricParams = new URLSearchParams({ app_id: appId, usertoken: userToken, track_id: String(track.track_id), subtitle_format: "lrc" });
-          let lyricData = await request(`${root}/track.subtitle.get?${lyricParams}`, { headers });
+          let lyricData = await call(`${root}/track.subtitle.get?${lyricParams}`);
           let raw = firstString(lyricData?.message?.body?.subtitle?.subtitle_body);
           if (raw) {
             try {
@@ -253,7 +274,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
             } catch {}
           }
           if (!raw) {
-            lyricData = await request(`${root}/track.lyrics.get?${new URLSearchParams({ app_id: appId, usertoken: userToken, track_id: String(track.track_id) })}`, { headers });
+            lyricData = await call(`${root}/track.lyrics.get?${new URLSearchParams({ app_id: appId, usertoken: userToken, track_id: String(track.track_id) })}`);
             raw = firstString(lyricData?.message?.body?.lyrics?.lyrics_body);
           }
           if (!raw) return [];
