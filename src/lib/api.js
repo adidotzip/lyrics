@@ -47,6 +47,7 @@ function lyricsApiPath(song, provider, prefer) {
     artist: song.artistName || song.artist || "",
     prefer
   });
+  if (song.trackId) params.set("trackId", String(song.trackId));
   if (provider) params.set("provider", provider);
   if (song.collectionName || song.album) params.set("album", song.collectionName || song.album);
   if (song.trackTimeMillis) params.set("duration", String(Math.round(song.trackTimeMillis / 1000)));
