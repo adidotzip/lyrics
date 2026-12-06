@@ -292,3 +292,32 @@ test("iTunes song search matches combined track and artist queries", async () =>
     assert.equal(payload.results[0].track, "Blinding Lights");
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("music catalogue searches use Apple's documented music entities", async () => {
+  const originalFetch = globalThis.fetch;
+  const entities = [];
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    assert.equal(target.hostname, "itunes.apple.com");
+    entities.push(target.searchParams.get("entity"));
+    return new Response(JSON.stringify({ results: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  const response = () => ({
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    end(body) { this.body = body; }
+  });
+  try {
+    for (const [query, type] of [["Apple artist test", "artist"], ["Apple album test", "album"], ["Apple track test", "song"]]) {
+      const res = response();
+      await handler({ method: "GET", url: "/api/music/search?q=" + encodeURIComponent(query) + "&type=" + type }, res);
+      assert.equal(res.statusCode, 200);
+    }
+    assert.deepEqual(entities, ["musicArtist", "album", "musicTrack"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
