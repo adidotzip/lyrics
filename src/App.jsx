@@ -54,7 +54,7 @@ function formatDuration(milliseconds) {
 }
 
 function catalogTitle(item, type) {
-  if (type === "artist") return item?.artist || item?.artistName || item?.name || "Unknown artist";
+  if (type === "artist" || type === "mbartist") return item?.artist || item?.artistName || item?.name || "Unknown artist";
   return item?.album || item?.collectionName || item?.trackName || item?.track || item?.name || "Unknown album";
 }
 
@@ -1079,6 +1079,7 @@ function App() {
                   onSearch={(term, type) => runSearch(term, type, true)}
                   onBrowseAlbum={browseAlbum}
                   onBrowseArtist={browseArtist}
+                onBrowseMusicBrainzArtist={openMusicBrainzArtist}
                 />
               </div>
 
