@@ -348,11 +348,11 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
         if (!query) return [];
         const searchParams = new URLSearchParams({ q: query, limit: "8" });
-        const search = await request(\`https://api.deezer.com/search?\${searchParams}\`);
+        const search = await request(`https://api.deezer.com/search?${searchParams}`);
         const tracks = search?.data;
         if (!Array.isArray(tracks)) return [];
         const headers = {
-          cookie: \`arl=\${arl}\`,
+          cookie: `arl=${arl}`,
           origin: "https://www.deezer.com",
           referer: "https://www.deezer.com/",
           "content-type": "application/json",
@@ -361,14 +361,14 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const authParams = new URLSearchParams({
           api_version: "1.0", api_token: "null", input: "3", method: "deezer.getUserData"
         });
-        const userData = await request(\`https://www.deezer.com/ajax/gw-light.php?\${authParams}\`, { headers });
+        const userData = await request(`https://www.deezer.com/ajax/gw-light.php?${authParams}`, { headers });
         const apiToken = firstString(userData?.results?.checkForm);
         if (!apiToken) return [];
         const matches = await Promise.allSettled(tracks.slice(0, 3).map(async track => {
           const params = new URLSearchParams({
             api_version: "1.0", api_token: apiToken, input: "3", method: "song.getLyrics"
           });
-          const data = await request(\`https://www.deezer.com/ajax/gw-light.php?\${params}\`, {
+          const data = await request(`https://www.deezer.com/ajax/gw-light.php?${params}`, {
             method: "POST", headers, body: JSON.stringify({ sng_id: String(track.id) })
           });
           const result = data?.results;
@@ -377,8 +377,8 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           const syncedLyrics = syncLines.map(line => {
             const timestamp = firstString(line?.lrc_timestamp);
             const text = firstString(line?.line);
-            return timestamp && text ? \`\${timestamp} \${text}\` : null;
-          }).filter(Boolean).join("\\n") || makeLrc(syncLines);
+            return timestamp && text ? `${timestamp} ${text}` : null;
+          }).filter(Boolean).join("\n") || makeLrc(syncLines);
           const plainLyrics = firstString(result.LYRICS_TEXT);
           if (!syncedLyrics && !plainLyrics) return [];
           return normalizeMany({
