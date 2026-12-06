@@ -105,6 +105,51 @@ function send(res, status, payload, headers = {}) {
 
 export default async function handler(req, res) {
   const url = new URL(req.url, "https://lyrics.adi.rest");
+  const isCommunityLyrics = ["/api/community-lyrics", "/community-lyrics"].includes(url.pathname);
+  if (req.method === "POST" && isCommunityLyrics) {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const track = String(body.track || "").trim().slice(0, 200);
+    const artist = String(body.artist || "").trim().slice(0, 200);
+    const album = String(body.album || "").trim().slice(0, 200);
+    const lyrics = String(body.lyrics || "").trim();
+    const trackId = String(body.trackId || "").trim().slice(0, 80);
+    const duration = Number(body.duration) || null;
+    if (!track || !artist || lyrics.length < 10 || lyrics.length > 30000) {
+      return send(res, 400, { error: "invalid_submission", message: "Add the song title, artist and lyrics (10 to 30,000 characters)." });
+    }
+    let db;
+    try {
+      db = database();
+      if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." });
+      await ensureSchema(db);
+      await db.execute(`CREATE TABLE IF NOT EXISTS community_lyrics (
+        id TEXT PRIMARY KEY,
+        track_id TEXT,
+        track TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        album TEXT,
+        duration REAL,
+        plain_lyrics TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'Adi Lyrics',
+        status TEXT NOT NULL DEFAULT 'approved',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(track_id)
+      )`);
+      const id = trackId || [track, artist, album].map(normalized).join("|");
+      await db.execute({
+        sql: `INSERT INTO community_lyrics (id, track_id, track, artist, album, duration, plain_lyrics, source)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics')
+          ON CONFLICT(id) DO UPDATE SET track = excluded.track, artist = excluded.artist,
+            album = excluded.album, duration = excluded.duration, plain_lyrics = excluded.plain_lyrics,
+            source = 'Adi Lyrics', created_at = datetime('now')`,
+        args: [id, trackId || null, track, artist, album || null, duration, lyrics]
+      });
+      return send(res, 201, { ok: true, source: "Adi Lyrics", message: "Lyrics submitted successfully." });
+    } catch (error) {
+      console.error("Community lyrics submission failed:", error?.message || "unknown error");
+      return send(res, 500, { error: "submission_failed", message: "Could not save these lyrics. Please try again." });
+    }
+  }
   const isLyrics = ["/api/lyrics", "/lyrics", "/api/search", "/search"].includes(url.pathname);
   const isChart = ["/api/music/top", "/music/top"].includes(url.pathname);
   if (req.method !== "GET" || (!isLyrics && !isChart)) {
