@@ -339,7 +339,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         return normalizeMany({ trackName: input.track || query, artistName: input.artist,
           plainLyrics: plain, duration: input.duration }, "youtube-music");
       }
-    }
+    },
     {
       id: "deezer",
       async search(input) {
