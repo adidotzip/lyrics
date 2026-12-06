@@ -1,7 +1,8 @@
 import { createClient } from "@libsql/client";
 import { createHmac } from "node:crypto";
+import { createAdditionalProviders } from "./direct-providers.js";
 
-const VERSION = "0.3.3";
+const VERSION = "0.3.4";
 const TIMEOUT_MS = 7000;
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
@@ -316,6 +317,8 @@ async function getSpotifyCredentials(forceRefresh = false) {
   return spotifyCredentialCache;
 }
 
+const additionalProviders = createAdditionalProviders({ request, normalizeMany, normalizedKey });
+
 const providers = [
   { id: "lrclib", async search(input) {
     if (input.track && input.artist && input.duration != null) {
@@ -522,6 +525,7 @@ const providers = [
       plainLyrics, syncedLyrics: cleaned
     }, "kugou");
   }},
+  ...additionalProviders,
   { id: "popcat", fallbackOnly: true, async search(input) {
     const data = await request(`https://api.popcat.xyz/v2/lyrics?song=${encodeURIComponent(input.query || input.track)}`);
     return normalizeMany(data, "popcat");

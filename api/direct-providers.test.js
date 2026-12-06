@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import handler from "./index.js";
+
+function makeResponse() {
+  return { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+}
+
+test("direct provider registry exposes additional independent sources", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ results: [] }), {
+    status: 200, headers: { "content-type": "application/json" }
+  });
+  const response = makeResponse();
+  try {
+    await handler({ method: "GET", url: "/api/health" }, response);
+    const payload = JSON.parse(response.body);
+    for (const id of ["netease", "qqmusic", "kuwo", "migu", "musixmatch", "youtube-music", "apple-music", "lyricsovh"]) {
+      assert.ok(payload.providers.includes(id), `missing provider: ${id}`);
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("QQ Music lyrics are fetched directly and normalized", async () => {
+  const originalFetch = globalThis.fetch;
+  const lrc = "[ti:QQ Direct]\\n[ar:QQ Artist]\\n[00:01.00]First line\\n[00:02.00]Second line";
+  const encoded = Buffer.from(lrc, "utf8").toString("base64");
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    if (target.hostname === "c.y.qq.com" && target.pathname.includes("smartbox_new")) {
+      return new Response(JSON.stringify({ data: { song: { itemlist: [{
+        songname: "QQ Direct", singer: [{ name: "QQ Artist" }], albumname: "QQ Album", interval: 180, songmid: "qq-mid"
+      }] } } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "c.y.qq.com" && target.pathname.includes("fcg_query_lyric_new")) {
+      return new Response(`MusicJsonCallback(${JSON.stringify({ code: 0, lyric: encoded })});`, { status: 200 });
+    }
+    if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    throw new Error("Unexpected request: " + target.href);
+  };
+  const response = makeResponse();
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=QQ%20Direct&artist=QQ%20Artist&provider=qqmusic&prefer=line" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.equal(payload.found, true);
+    assert.equal(payload.lyrics.provider, "qqmusic");
+    assert.match(payload.lyrics.syncedLyrics, /\[00:01.00\]First line/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("NetEase lyrics are fetched directly and normalized", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    if (target.hostname === "music.163.com" && target.pathname.endsWith("/api/search/pc")) {
+      return new Response(JSON.stringify({ result: { songs: [{
+        id: 321, name: "NetEase Direct", artists: [{ name: "NetEase Artist" }],
+        album: { name: "NetEase Album" }, duration: 180000
+      }] } }), { status: 200 });
+    }
+    if (target.hostname === "music.163.com" && target.pathname.endsWith("/api/song/lyric")) {
+      return new Response(JSON.stringify({ lrc: { lyric: "[00:01.00]First line\\n[00:02.00]Second line" } }), { status: 200 });
+    }
+    if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    throw new Error("Unexpected request: " + target.href);
+  };
+  const response = makeResponse();
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=NetEase%20Direct&artist=NetEase%20Artist&provider=netease&prefer=line" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.equal(payload.found, true);
+    assert.equal(payload.lyrics.provider, "netease");
+    assert.match(payload.lyrics.syncedLyrics, /\[00:01.00\]First line/);
+  } finally { globalThis.fetch = originalFetch; }
+});
