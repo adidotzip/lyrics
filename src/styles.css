@@ -1000,3 +1000,65 @@ am-lyrics {
     min-height: 100dvh;
   }
 }
+
+
+/* Community lyrics contribution */
+.community-lyrics-dialog {
+  max-width: min(32rem, calc(100% - 2rem));
+}
+.community-lyrics-form {
+  display: grid;
+  gap: 10px;
+  min-height: 0;
+}
+.community-lyrics-form label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.community-lyrics-form textarea {
+  width: 100%;
+  min-height: 180px;
+  resize: vertical;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 18px;
+  padding: 14px 16px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font: inherit;
+  line-height: 1.6;
+  outline: none;
+}
+.community-lyrics-form textarea:focus-visible {
+  border-color: color-mix(in srgb, #3988ff 72%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, #3988ff 16%, transparent);
+}
+.community-lyrics-meta {
+  justify-self: end;
+  color: var(--text-secondary, #777);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.community-lyrics-message {
+  margin: 0;
+  color: var(--text-secondary, #777);
+  font-size: 13px;
+}
+.community-lyrics-submit {
+  min-height: 42px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 20px;
+  color: white;
+  background: #1677ed;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.community-lyrics-submit:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .community-lyrics-form textarea { scroll-behavior: auto; }
+}
