@@ -254,3 +254,41 @@ test("Deezer returns synced lyrics directly with a server-side ARL cookie", asyn
     else process.env.DEEZER_ARL = originalArl;
   }
 });
+
+
+test("iTunes song search matches an artist-only query", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    assert.equal(target.hostname, "itunes.apple.com");
+    assert.equal(target.searchParams.get("term"), "The Weeknd");
+    return new Response(JSON.stringify({ results: [
+      { kind: "song", trackId: 1, trackName: "Blinding Lights", artistName: "The Weeknd", collectionName: "After Hours" },
+      { kind: "song", trackId: 2, trackName: "Anti-Hero", artistName: "Taylor Swift", collectionName: "Midnights" }
+    ] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+  try {
+    await handler({ method: "GET", url: "/api/music/search?q=The%20Weeknd&type=song" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.equal(payload.resultCount, 1);
+    assert.equal(payload.results[0].artist, "The Weeknd");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("iTunes song search matches combined track and artist queries", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ results: [
+    { kind: "song", trackId: 1, trackName: "Blinding Lights", artistName: "The Weeknd", collectionName: "After Hours" },
+    { kind: "song", trackId: 2, trackName: "Blinding", artistName: "Another Artist", collectionName: "Lights" }
+  ] }), { status: 200, headers: { "content-type": "application/json" } });
+  const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+  try {
+    await handler({ method: "GET", url: "/api/music/search?q=Blinding%20Lights%20The%20Weeknd&type=song" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.equal(payload.resultCount, 1);
+    assert.equal(payload.results[0].track, "Blinding Lights");
+  } finally { globalThis.fetch = originalFetch; }
+});
