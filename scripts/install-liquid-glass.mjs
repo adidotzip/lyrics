@@ -3,7 +3,9 @@ import { readFile, writeFile } from "node:fs/promises";
 
 const registries = [
   "https://liquidglass.onemorethink.dev/r/liquid-glass.json",
-  "https://liquidglass.onemorethink.dev/r/search.json"
+  "https://liquidglass.onemorethink.dev/r/search.json",
+  "https://liquidglass.onemorethink.dev/r/dialog.json",
+  "https://liquidglass.onemorethink.dev/r/sweep.json"
 ];
 
 for (const registry of registries) {
