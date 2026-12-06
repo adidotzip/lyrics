@@ -53,10 +53,10 @@ export function validateCommunityLyrics(value) {
 
   const isLrc = hasTimestamp;
   const syncedLyrics = isLrc
-    ? lines.filter(line => !/^\\s*\\[(?:ti|ar|al|by|re|ve|length|offset|kana|la|au|tool|id):/i.test(line)).join("\\n")
+    ? lines.filter(line => !/^\s*\[(?:ti|ar|al|by|re|ve|length|offset|kana|la|au|tool|id):/i.test(line)).join("\n")
     : null;
   const plainLyrics = isLrc
-    ? syncedLyrics.split("\\n").map(line => line.replace(/^(?:\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\])+\\s*/, "")).join("\\n").trim()
+    ? syncedLyrics.split("\n").map(line => line.replace(/^(?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+\s*/, "")).join("\n").trim()
     : lyrics;
   return { valid: true, message: "", lyrics, isLrc, plainLyrics, syncedLyrics };
 }
