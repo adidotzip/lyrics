@@ -339,7 +339,60 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         return normalizeMany({ trackName: input.track || query, artistName: input.artist,
           plainLyrics: plain, duration: input.duration }, "youtube-music");
       }
-    }
+    },
+    {
+      id: "deezer",
+      async search(input) {
+        const arl = process.env.DEEZER_ARL;
+        if (!arl) return [];
+        const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
+        if (!query) return [];
+        const searchParams = new URLSearchParams({ q: query, limit: "8" });
+        const search = await request(`https://api.deezer.com/search?${searchParams}`);
+        const tracks = search?.data;
+        if (!Array.isArray(tracks)) return [];
+        const headers = {
+          cookie: `arl=${arl}`,
+          origin: "https://www.deezer.com",
+          referer: "https://www.deezer.com/",
+          "content-type": "application/json",
+          "user-agent": "Mozilla/5.0"
+        };
+        const authParams = new URLSearchParams({
+          api_version: "1.0", api_token: "null", input: "3", method: "deezer.getUserData"
+        });
+        const userData = await request(`https://www.deezer.com/ajax/gw-light.php?${authParams}`, { headers });
+        const apiToken = firstString(userData?.results?.checkForm);
+        if (!apiToken) return [];
+        const matches = await Promise.allSettled(tracks.slice(0, 3).map(async track => {
+          const params = new URLSearchParams({
+            api_version: "1.0", api_token: apiToken, input: "3", method: "song.getLyrics"
+          });
+          const data = await request(`https://www.deezer.com/ajax/gw-light.php?${params}`, {
+            method: "POST", headers, body: JSON.stringify({ sng_id: String(track.id) })
+          });
+          const result = data?.results;
+          if (!result || typeof result !== "object") return [];
+          const syncLines = Array.isArray(result.LYRICS_SYNC_JSON) ? result.LYRICS_SYNC_JSON : [];
+          const syncedLyrics = syncLines.map(line => {
+            const timestamp = firstString(line?.lrc_timestamp);
+            const text = firstString(line?.line);
+            return timestamp && text ? `${timestamp}${timestamp.endsWith("]") ? "" : " "}${text}` : null;
+          }).filter(Boolean).join("\n") || makeLrc(syncLines);
+          const plainLyrics = firstString(result.LYRICS_TEXT);
+          if (!syncedLyrics && !plainLyrics) return [];
+          return normalizeMany({
+            trackName: track.title,
+            artistName: track.artist?.name,
+            albumName: track.album?.title,
+            duration: Number(track.duration) || null,
+            syncedLyrics: syncedLyrics || null,
+            plainLyrics: syncedLyrics ? null : plainLyrics
+          }, "deezer");
+        }));
+        return matches.flatMap(item => item.status === "fulfilled" ? item.value : []);
+      }
+    },
   ];
   return providers;
 }
