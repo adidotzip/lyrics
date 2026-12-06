@@ -4,13 +4,18 @@ import { createPortal } from "react-dom";
 import Kawarp from "@kawarp/react";
 import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import {
+  GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription,
+  GlassDialogFooter, GlassDialogTitle, GlassDialogTrigger
+} from "@/components/liquid-glass/glass-dialog";
+import { sweepFrom, sweepPage } from "@/components/liquid-glass/glass-sweep";
+import {
   GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem,
   GlassDropdownMenuSeparator, GlassDropdownMenuTrigger
 } from "@/components/liquid-glass/glass-dropdown-menu";
 import { GlassSearch } from "@/components/liquid-glass/glass-search";
 import {
   artworkUrl, getAlbumTracks, getArtistAlbums, getLyrics, getTopSongs,
-  normalizeSong, readLyricsPayload, searchMusic, splitLrc
+  normalizeSong, readLyricsPayload, searchMusic, splitLrc, submitCommunityLyrics
 } from "@/lib/api";
 import { dedupeRecentSongs } from "@/lib/recent";
 
@@ -95,6 +100,7 @@ function AppIcon({ name, size = 24, className = "" }) {
 }
 
 const lyricsSourceLabels = {
+  "adi-lyrics": "Adi Lyrics",
   lrclib: "LRCLIB",
   betterlyrics: "Better Lyrics",
   unison: "Unison",
@@ -665,6 +671,10 @@ function App() {
   const [lyricsSource, setLyricsSource] = useState("");
   const [lyricsBusy, setLyricsBusy] = useState(false);
   const [lyricsError, setLyricsError] = useState("");
+  const [contributeOpen, setContributeOpen] = useState(false);
+  const [contributionLyrics, setContributionLyrics] = useState("");
+  const [contributionBusy, setContributionBusy] = useState(false);
+  const [contributionMessage, setContributionMessage] = useState("");
   const [page, setPage] = useState("home");
   const [navHidden, setNavHidden] = useState(false);
   const [returnPage, setReturnPage] = useState("home");
@@ -849,6 +859,70 @@ function App() {
       if (!controller.signal.aborted) setSearchBusy(false);
     }
   }, []);
+
+  const submitLyrics = useCallback(async event => {
+    event.preventDefault();
+    if (!selectedSong || contributionBusy) return;
+    const lyricsText = contributionLyrics.trim();
+    if (lyricsText.length < 10 || lyricsText.length > 30000) {
+      setContributionMessage("Lyrics must be between 10 and 30,000 characters.");
+      return;
+    }
+    const button = event.nativeEvent?.submitter || event.currentTarget.querySelector('[type="submit"]');
+    setContributionBusy(true);
+    setContributionMessage("");
+    const work = submitCommunityLyrics(selectedSong, lyricsText);
+    const played = button && sweepPage({
+      ...sweepFrom(button, "center"),
+      colors: ["#153c34", "#25866c", "#83d9b1", "#e1fff0"],
+      work,
+      change: () => {
+        setLyrics({
+          track: selectedSong.trackName,
+          artist: selectedSong.artistName,
+          album: selectedSong.collectionName,
+          plainLyrics: lyricsText,
+          syncedLyrics: null,
+          ttml: null,
+          syncLevel: "none",
+          provider: "adi-lyrics"
+        });
+        setLyricsSource("adi-lyrics");
+        setLyricsSources(previous => previous.includes("adi-lyrics") ? previous : [...previous, "adi-lyrics"]);
+        setLyricsError("");
+        setContributionLyrics("");
+        setContributeOpen(false);
+        setContributionMessage("Lyrics saved to Adi Lyrics.");
+      }
+    });
+    try {
+      if (!played) {
+        await work;
+        setLyrics({
+          track: selectedSong.trackName,
+          artist: selectedSong.artistName,
+          album: selectedSong.collectionName,
+          plainLyrics: lyricsText,
+          syncedLyrics: null,
+          ttml: null,
+          syncLevel: "none",
+          provider: "adi-lyrics"
+        });
+        setLyricsSource("adi-lyrics");
+        setLyricsSources(previous => previous.includes("adi-lyrics") ? previous : [...previous, "adi-lyrics"]);
+        setLyricsError("");
+        setContributionLyrics("");
+        setContributeOpen(false);
+        setContributionMessage("Lyrics saved to Adi Lyrics.");
+      } else {
+        await work;
+      }
+    } catch (error) {
+      setContributionMessage(error.message || "Could not submit lyrics. Please try again.");
+    } finally {
+      setContributionBusy(false);
+    }
+  }, [contributionBusy, contributionLyrics, selectedSong]);
 
   const loadLyrics = useCallback(async (song, provider = "", prefer = "word") => {
     const normalized = normalizeSong(song);
@@ -1187,6 +1261,42 @@ function App() {
                       <h3>Lyrics unavailable</h3>
                       <p>{lyricsError}</p>
                       <button className="text-action" type="button" onClick={() => loadLyrics(selectedSong, lyricsSource)}>Try again <AppIcon name="arrow_outward" size={14} /></button>
+                    </div>
+                  )}
+                  {!lyricsBusy && !lyricsError && !lyrics && selectedSong && (
+                    <div className="lyrics-empty">
+                      <AppIcon name="album" size={30} />
+                      <h3>Lyrics aren’t available yet</h3>
+                      <p>Be the first to add lyrics for this song.</p>
+                      <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
+                        <GlassDialogTrigger size="sm">Submit lyrics</GlassDialogTrigger>
+                        <GlassDialogContent className="community-lyrics-dialog">
+                          <GlassDialogTitle>Contribute lyrics</GlassDialogTitle>
+                          <GlassDialogDescription>
+                            Add the lyrics for {selectedSong.trackName} by {selectedSong.artistName}. They’ll be saved to Adi Lyrics.
+                          </GlassDialogDescription>
+                          <form onSubmit={submitLyrics} className="community-lyrics-form">
+                            <label htmlFor="community-lyrics">Lyrics</label>
+                            <textarea
+                              id="community-lyrics"
+                              value={contributionLyrics}
+                              onChange={event => setContributionLyrics(event.target.value)}
+                              placeholder="Paste the song lyrics here…"
+                              rows={9}
+                              maxLength={30000}
+                              required
+                            />
+                            <div className="community-lyrics-meta">{contributionLyrics.length.toLocaleString()} / 30,000</div>
+                            {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
+                            <GlassDialogFooter>
+                              <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
+                              <button className="community-lyrics-submit" type="submit" disabled={contributionBusy || contributionLyrics.trim().length < 10}>
+                                {contributionBusy ? "Saving…" : "Submit lyrics"}
+                              </button>
+                            </GlassDialogFooter>
+                          </form>
+                        </GlassDialogContent>
+                      </GlassDialog>
                     </div>
                   )}
                   {!lyricsBusy && !lyricsError && lyrics && (
