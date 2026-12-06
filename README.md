@@ -41,7 +41,7 @@ The API checks multiple sources, including:
 - [Unison](https://lyrics-api-docs.boidu.dev/unison)
 - [AMLL TTML Database](https://github.com/amll-dev/amll-ttml-db)
 - Spotify Web Player lyrics, retrieved directly by this API
-- KuGou, QQ Music, NetEase Cloud Music, Kuwo, Migu and Deezer, queried directly
+- KuGou, QQ Music (including timestamped LRC), NetEase Cloud Music, Kuwo, Migu and Deezer, queried directly
 - Musixmatch, queried directly through its desktop web API
 - YouTube Music, queried directly through InnerTube
 - Apple Music's catalog lyrics endpoint (requires your own developer token)
