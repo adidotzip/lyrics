@@ -85,7 +85,7 @@ function waitForSearchPause(signal) {
     timer = setTimeout(() => {
       signal.removeEventListener("abort", cancel);
       resolve(true);
-    }, 180);
+    }, 400);
     signal.addEventListener("abort", cancel, { once: true });
   });
 }
