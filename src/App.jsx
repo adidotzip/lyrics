@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import Kawarp from "@kawarp/react";
 import { GlassButton, GlassTabs } from "@/components/liquid-glass";
 import {
@@ -877,7 +877,8 @@ function App() {
       colors: ["#153c34", "#25866c", "#83d9b1", "#e1fff0"],
       work,
       change: () => {
-        setLyrics({
+        flushSync(() => {
+          setLyrics({
           track: selectedSong.trackName,
           artist: selectedSong.artistName,
           album: selectedSong.collectionName,
@@ -892,7 +893,8 @@ function App() {
         setLyricsError("");
         setContributionLyrics("");
         setContributeOpen(false);
-        setContributionMessage("Lyrics saved to Adi Lyrics.");
+          setContributionMessage("Lyrics saved to Adi Lyrics.");
+        });
       }
     });
     try {
