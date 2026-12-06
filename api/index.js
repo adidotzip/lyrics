@@ -973,14 +973,15 @@ function normalizeItunesCatalogItem(item) {
   };
 }
 const ITUNES_ENTITIES = {
-  song: "song",
+  song: "musicTrack",
   album: "album",
   artist: "musicArtist",
   musicVideo: "musicVideo"
 };
 async function searchItunesCatalog(term, type = "all", country = "US", limit = 25) {
+  const searchTerm = term.replace(/[^\\p{L}\\p{N}]+$/u, "").trim() || term;
   const params = new URLSearchParams({
-    term, country, media: "music",
+    term: searchTerm, country, media: "music",
     limit: String(Math.max(1, Math.min(50, limit)))
   });
   if (type !== "all") {
@@ -989,7 +990,9 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
     params.set("entity", entity);
   }
   const data = await request(`https://itunes.apple.com/search?${params}`);
-  const rawResults = Array.isArray(data?.results) ? data.results : [];
+  const rawResults = (Array.isArray(data?.results) ? data.results : []).filter(item =>
+    type !== "song" || item?.kind === "song" || item?.wrapperType === "track"
+  );
   const normalizedTerm = normalizedKey(term);
   const tokens = normalizedTerm.split(" ").filter(Boolean);
 
