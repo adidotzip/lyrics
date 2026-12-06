@@ -40,11 +40,15 @@ The API checks multiple sources, including:
 - [Better Lyrics](https://lyrics-api-docs.boidu.dev/reference/get-lyrics)
 - [Unison](https://lyrics-api-docs.boidu.dev/unison)
 - [AMLL TTML Database](https://github.com/amll-dev/amll-ttml-db)
-- VGJR lyrics sources for Spotify, KuGou, Shazam, Tidal and Deezer
+- Spotify Web Player lyrics, retrieved directly by this API
+- KuGou lyrics, retrieved directly by this API
 - [Popcat](https://api.popcat.xyz/v2/lyrics) as a fallback
 
-lrc.red and lrcMUX are treated as primary sources. The API still checks other providers when needed. Providers can fail or change their responses, so one source not working should not stop the whole request.
+lrc.red and lrcMUX are treated as primary sources. Spotify and KuGou are queried directly, without routing requests through a third-party lyrics aggregator. Spotify's lyrics endpoint is an undocumented Web Player endpoint and can change or restrict access; the provider is isolated so failures do not stop other sources. Shazam, Tidal and Deezer are not currently enabled as providers rather than being proxied through another API.
 
+### Spotify provider configuration
+
+The Spotify adapter obtains short-lived Web Player credentials automatically when Spotify permits it. If Spotify restricts guest access, you can optionally provide `SPOTIFY_COOKIES` as a server-side Vercel environment variable. Never expose cookies or access tokens in frontend code or public responses. The adapter also accepts `SPOTIFY_ACCESS_TOKEN` and `SPOTIFY_CLIENT_TOKEN` for deployments that manage short-lived credentials externally; these values expire and must be rotated. Spotify's Web Player lyrics endpoint is undocumented and is not part of the public Spotify Web API, so availability can change.
 ## Endpoints
 
 ### Get lyrics
@@ -82,7 +86,7 @@ This uses the same lyrics resolver as `/api/lyrics`. You can search with a title
 curl "https://lyrics.adi.rest/api/search?q=E85%20Don%20Toliver&prefer=word"
 ```
 
-Provider IDs include `lrclib`, `betterlyrics`, `unison`, `amll-ttml-db`, `lrc-red`, `lrcmux`, `vgjr-spotify`, `vgjr-kugou`, `vgjr-shazam`, `vgjr-tidal`, `vgjr-deezer` and `popcat`.
+Provider IDs include `lrclib`, `betterlyrics`, `unison`, `amll-ttml-db`, `lrc-red`, `lrcmux`, `spotify`, `kugou` and `popcat`.
 
 ### Get song metadata
 
