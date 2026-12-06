@@ -2,7 +2,7 @@ import { createClient } from "@libsql/client";
 import { createHmac } from "node:crypto";
 import { createAdditionalProviders } from "./direct-providers.js";
 
-const VERSION = "0.3.4";
+const VERSION = "0.3.5";
 const TIMEOUT_MS = 7000;
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
@@ -198,7 +198,7 @@ async function request(url, options = {}) {
       throw error;
     }
     const type = response.headers.get("content-type") || "";
-    if (type.includes("application/json") || /^[\\s]*[\\[{]/.test(body)) return JSON.parse(body);
+    if (type.includes("json") || /^\s*[\[{]/.test(body)) return JSON.parse(body);
     return body;
   } finally { clearTimeout(timer); }
 }
@@ -918,9 +918,21 @@ function metadataMatchScore(item, input) {
 async function lookupItunesMetadata(input, country = "US") {
   const term = [input.track, input.artist, input.album].filter(Boolean).join(" ") || input.query;
   if (!term) return null;
-  const params = new URLSearchParams({ term, country, media: "music", entity: "song", limit: "10" });
-  const data = await request(`https://itunes.apple.com/search?${params}`);
-  const results = Array.isArray(data?.results) ? data.results : [];
+  const search = async searchTerm => {
+    const params = new URLSearchParams({
+      term: searchTerm, country, media: "music", entity: "song", limit: "25"
+    });
+    const data = await request(`https://itunes.apple.com/search?${params}`);
+    return Array.isArray(data?.results) ? data.results : [];
+  };
+  let results = await search(term);
+  const wantedTitle = normalizedKey(input.track || "");
+  const hasExactTitle = wantedTitle && results.some(item =>
+    normalizedKey(item?.trackName || item?.trackCensoredName || "") === wantedTitle
+  );
+  if (input.track && !hasExactTitle) {
+    results = [...results, ...await search(input.track)];
+  }
   const ranked = results
     .filter(item => item?.kind === "song" || item?.wrapperType === "track")
     .map(item => ({ item, score: metadataMatchScore(item, input) }))
@@ -978,8 +990,16 @@ const ITUNES_ENTITIES = {
   artist: "musicArtist",
   musicVideo: "musicVideo"
 };
+const LOOKUP_ENTITIES = {
+  song: "song",
+  track: "song",
+  musicTrack: "song",
+  album: "album",
+  artist: "musicArtist",
+  musicVideo: "musicVideo"
+};
 async function searchItunesCatalog(term, type = "all", country = "US", limit = 25) {
-  const searchTerm = term.replace(/[^\\p{L}\\p{N}]+$/u, "").trim() || term;
+  const searchTerm = term.replace(/[^\p{L}\p{N}]+$/u, "").trim() || term;
   const params = new URLSearchParams({
     term: searchTerm, country, media: "music",
     limit: String(Math.max(1, Math.min(50, limit)))
@@ -1021,9 +1041,15 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
 
     // Song searches must match the artist as well as the track/album. This
     // allows queries such as "The Weeknd" and "Blinding Lights The Weeknd".
+    const trackAlbum = [normalized.track, normalized.album].filter(Boolean).join(" ");
     const combined = fieldScore([normalized.track, normalized.artist, normalized.album]
       .filter(Boolean).join(" "));
-    return Math.max(trackScore, albumScore, artistScore, combined);
+    const trackAlbumTokens = normalizedKey(trackAlbum).split(" ").filter(Boolean);
+    const coveredTokens = tokens.filter(token => trackAlbumTokens.includes(token)).length;
+    // If a multi-word query contains terms not present in the track/album,
+    // require an artist match rather than accepting unrelated token overlap.
+    if (tokens.length > 1 && coveredTokens < tokens.length && artistScore === 0) return -1;
+    return Math.max(trackScore, albumScore, artistScore, artistScore > 0 ? combined : 0);
   };
 
   const ranked = rawResults.map(item => ({
@@ -1043,7 +1069,7 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
     .map(entry => {
       const item = entry.normalized;
       if (type === "artist" && item?.artistId) {
-        const slug = String(item.artist || "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        const slug = String(item.artist || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         return {
           ...item,
           artistUrl: firstString(item.artistUrl, `https://music.apple.com/${country.toLowerCase()}/artist/${slug}/${item.artistId}`),
@@ -1057,7 +1083,7 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
 async function lookupItunesCatalog(id, entity = "", country = "US", limit = 50) {
   const params = new URLSearchParams({ id: String(id), country, limit: String(Math.max(1, Math.min(200, limit))) });
   if (entity) {
-    const mapped = ITUNES_ENTITIES[entity] || entity;
+    const mapped = LOOKUP_ENTITIES[entity] || entity;
     if (!["song", "album", "musicArtist", "musicVideo"].includes(mapped)) throw new Error("invalid_music_entity");
     params.set("entity", mapped);
   }
