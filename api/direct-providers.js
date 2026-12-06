@@ -232,11 +232,11 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         let signingSecret = null;
         try {
           const page = await request("https://www.musixmatch.com/search", { headers });
-          const scriptPath = typeof page === "string" ? page.match(/src=["\']([^"\']*\\/static\\/chunks\\/[^"\']*_app[^"\']*\\.js)["\']/)?.[1] : null;
+          const scriptPath = typeof page === "string" ? page.match(/src=["\']([^"\']*_app[^"\']+\.js)["\']/)?.[1] : null;
           if (scriptPath) {
             const scriptUrl = scriptPath.startsWith("http") ? scriptPath : new URL(scriptPath, "https://www.musixmatch.com").toString();
             const script = await request(scriptUrl, { headers });
-            const encoded = typeof script === "string" ? script.match(/from\\(["\']([A-Za-z0-9+/=]+)["\']\\)\\s*\\.split/)?.[1] : null;
+            const encoded = typeof script === "string" ? script.match(/from\(["\']([A-Za-z0-9+/=]+)["\']\)\s*\.split/)?.[1] : null;
             if (encoded) signingSecret = Buffer.from(encoded.split("").reverse().join(""), "base64").toString("utf8");
           }
         } catch {}
