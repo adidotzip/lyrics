@@ -26,11 +26,6 @@ export function searchMusic(query, signal, type = "song") {
   return request("/api/music/search?" + params.toString(), { signal });
 }
 
-export function searchMusicBrainzArtists(query, signal) {
-  const params = new URLSearchParams({ q: query, limit: "20" });
-  return request("/api/musicbrainz/search?" + params.toString(), { signal });
-}
-
 export function getArtistAlbums(artistId, signal) {
   const params = new URLSearchParams({ id: String(artistId), entity: "album", limit: "50" });
   return request("/api/music/artist?" + params.toString(), { signal });
