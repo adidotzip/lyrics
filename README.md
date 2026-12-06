@@ -41,7 +41,7 @@ The API checks multiple sources, including:
 - [Unison](https://lyrics-api-docs.boidu.dev/unison)
 - [AMLL TTML Database](https://github.com/amll-dev/amll-ttml-db)
 - Spotify Web Player lyrics, retrieved directly by this API
-- KuGou, QQ Music, NetEase Cloud Music, Kuwo and Migu, queried directly
+- KuGou, QQ Music, NetEase Cloud Music, Kuwo, Migu and Deezer, queried directly
 - Musixmatch, queried directly through its desktop web API
 - YouTube Music, queried directly through InnerTube
 - Apple Music's catalog lyrics endpoint (requires your own developer token)
@@ -66,6 +66,20 @@ YT_MUSIC_COOKIES=your_youtube_music_cookie_header
 ```
 
 The provider still attempts direct anonymous access first. Keep cookies and developer tokens server-side only. Do not prefix them with `VITE_`.
+
+### Deezer provider configuration
+
+Deezer's direct lyrics endpoint requires a logged-in Deezer web-player session. Add your own ARL cookie in Vercel:
+
+```env
+DEEZER_ARL=your_deezer_arl_cookie
+```
+
+Keep this value private and server-side only. Do not prefix it with `VITE_`. Without it, the Deezer adapter safely returns no results. Deezer may rotate or invalidate session cookies.
+
+### Genius
+
+Genius is not enabled as a lyrics provider. Its official API returns song metadata and page URLs, not full lyric text. This API does not scrape Genius pages because Genius prohibits automated scraping without permission.
 
 ### Spotify provider configuration
 
