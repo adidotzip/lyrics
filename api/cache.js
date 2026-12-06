@@ -188,12 +188,12 @@ export default async function handler(req, res) {
       const row = match.rows?.[0];
       if (row) {
         const storedLyrics = String(row.plain_lyrics);
-        const isLrc = /^\\s*\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\]/m.test(storedLyrics);
+        const isLrc = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/m.test(storedLyrics);
         const syncedLyrics = isLrc
-          ? storedLyrics.split(/\\r?\\n/).filter(line => !/^\\s*\\[(?:ti|ar|al|by|re|ve|length|offset|kana|la|au|tool|id):/i.test(line)).join("\\n")
+          ? storedLyrics.split(/\r?\n/).filter(line => !/^\s*\[(?:ti|ar|al|by|re|ve|length|offset|kana|la|au|tool|id):/i.test(line)).join("\n")
           : null;
         const plainLyrics = isLrc
-          ? syncedLyrics.split(/\\r?\\n/).map(line => line.replace(/^(?:\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\])+\\s*/, "")).join("\\n").trim()
+          ? syncedLyrics.split(/\r?\n/).map(line => line.replace(/^(?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+\s*/, "")).join("\n").trim()
           : storedLyrics;
         const lyrics = {
           track: String(row.track), artist: String(row.artist), album: row.album ? String(row.album) : null,
