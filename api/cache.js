@@ -117,7 +117,7 @@ export default async function handler(req, res) {
     const duration = Number.isFinite(durationValue) && durationValue > 0 && durationValue <= 86400 ? durationValue : null;
     const validation = validateCommunityLyrics(body.lyrics);
     const safeMetadata = value => value.length > 0 && value.length <= 200 &&
-      !/[<>\u0000-\u001F\u007F]/.test(value) && !/https?:\/\/|\bwww\./i.test(value);
+      !/[<>\u0000-\u001F\u007F]/.test(value) && !/\b(?:https?|ftp|file|data|javascript|mailto):|\bwww\./i.test(value);
     if (!safeMetadata(track) || !safeMetadata(artist) || (album && !safeMetadata(album)) ||
         (trackId && !/^[a-zA-Z0-9_-]{1,80}$/.test(trackId)) || !validation.valid) {
       return send(res, 400, {
