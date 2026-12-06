@@ -32,7 +32,7 @@ export function validateCommunityLyrics(value) {
   if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(lyrics)) {
     return { valid: false, message: "Remove hidden control characters and try again.", lyrics };
   }
-  if (/https?:\/\/|\bwww\.|\bmailto:|\bjavascript:/i.test(lyrics) ||
+  if (/\b(?:https?|ftp|file|data|javascript|mailto):|\bwww\.|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|app|dev|co|uk|gg|me|tv|info|biz|edu|gov|ly|fm|ai|xyz|site|online|link)\b/i.test(lyrics) ||
       /\[[^\]]{1,160}\]\(\s*[^)]+\)/.test(lyrics) ||
       /<\/?[a-z][^>]*>|<\s*!doctype|<\?xml/i.test(lyrics)) {
     return { valid: false, message: "Links and HTML are not allowed. Submit lyrics as plain text.", lyrics };
