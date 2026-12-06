@@ -973,6 +973,12 @@ function normalizeItunesCatalogItem(item) {
   };
 }
 const ITUNES_ENTITIES = {
+  song: "song",
+  album: "album",
+  artist: "musicArtist",
+  musicVideo: "musicVideo"
+};
+const ITUNES_SEARCH_ENTITIES = {
   song: "musicTrack",
   album: "album",
   artist: "musicArtist",
@@ -991,7 +997,7 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
     limit: String(Math.max(1, Math.min(50, limit)))
   });
   if (type !== "all") {
-    const entity = ITUNES_ENTITIES[type];
+    const entity = ITUNES_SEARCH_ENTITIES[type];
     if (!entity) throw new Error("invalid_music_type");
     params.set("entity", entity);
   }
@@ -1068,7 +1074,7 @@ async function lookupItunesCatalog(id, entity = "", country = "US", limit = 50) 
   const params = new URLSearchParams({ id: String(id), country, limit: String(Math.max(1, Math.min(200, limit))) });
   if (entity) {
     const mapped = ITUNES_ENTITIES[entity] || entity;
-    if (!["musicTrack", "song", "album", "musicArtist", "musicVideo"].includes(mapped)) throw new Error("invalid_music_entity");
+    if (!["song", "album", "musicArtist", "musicVideo"].includes(mapped)) throw new Error("invalid_music_entity");
     params.set("entity", mapped);
   }
   const data = await request(`https://itunes.apple.com/lookup?${params}`);
