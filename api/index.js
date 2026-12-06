@@ -14,7 +14,7 @@ const cors = {
 const json = (body, status = 200) => new Response(JSON.stringify(body, null, 2), {
   status,
   headers: { ...cors, "content-type": "application/json; charset=utf-8",
-    "cache-control": "public, max-age=60, stale-while-revalidate=300" }
+    "cache-control": cacheControl }
 });
 
 function text(value) { return typeof value === "string" ? value.trim() : ""; }
@@ -1149,7 +1149,8 @@ async function handle(req) {
         if (!["all", "song", "album", "artist", "musicVideo"].includes(type))
           return json({ error: "invalid_music_type", supported: ["all", "song", "album", "artist", "musicVideo"] }, 400);
         const result = await searchItunesCatalog(term, type, country, limit);
-        return json({ api: "Adi Lyrics", source: "itunes", query: term, type, ...result });
+        return json({ api: "Adi Lyrics", source: "itunes", query: term, type, ...result }, 200,
+          "public, max-age=60, s-maxage=300, stale-while-revalidate=900");
       }
       if (route === "lookup" || route === "artist" || route === "album" || route === "song") {
         if (!id) return json({ error: "missing_id", message: "Provide id, artistId, albumId, or trackId." }, 400);
