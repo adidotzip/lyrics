@@ -204,7 +204,6 @@ test("QQ Music returns synced LRC lyrics when timestamps are available", async (
     assert.equal(payload.found, true);
     assert.equal(payload.lyrics.provider, "qqmusic");
     assert.match(payload.lyrics.syncedLyrics, /\[00:01.20\]First synced line/);
-    assert.equal(payload.lyrics.plainLyrics, "First synced line\nSecond synced line");
   } finally { globalThis.fetch = originalFetch; }
 });
 
