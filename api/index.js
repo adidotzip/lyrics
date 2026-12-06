@@ -11,7 +11,7 @@ const cors = {
   "access-control-allow-methods": "GET, OPTIONS",
   "access-control-allow-headers": "content-type"
 };
-const json = (body, status = 200) => new Response(JSON.stringify(body, null, 2), {
+const json = (body, status = 200, cacheControl = "public, max-age=60, stale-while-revalidate=300") => new Response(JSON.stringify(body, null, 2), {
   status,
   headers: { ...cors, "content-type": "application/json; charset=utf-8",
     "cache-control": cacheControl }
