@@ -377,7 +377,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           const syncedLyrics = syncLines.map(line => {
             const timestamp = firstString(line?.lrc_timestamp);
             const text = firstString(line?.line);
-            return timestamp && text ? `${timestamp} ${text}` : null;
+            return timestamp && text ? `${timestamp}${timestamp.endsWith("]") ? "" : " "}${text}` : null;
           }).filter(Boolean).join("\n") || makeLrc(syncLines);
           const plainLyrics = firstString(result.LYRICS_TEXT);
           if (!syncedLyrics && !plainLyrics) return [];
