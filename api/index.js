@@ -198,7 +198,7 @@ async function request(url, options = {}) {
       throw error;
     }
     const type = response.headers.get("content-type") || "";
-    if (type.includes("application/json") || /^[\\s]*[\\[{]/.test(body)) return JSON.parse(body);
+    if (type.includes("json") || /^\s*[\[{]/.test(body)) return JSON.parse(body);
     return body;
   } finally { clearTimeout(timer); }
 }
@@ -997,7 +997,7 @@ const LOOKUP_ENTITIES = {
   musicVideo: "musicVideo"
 };
 async function searchItunesCatalog(term, type = "all", country = "US", limit = 25) {
-  const searchTerm = term.replace(/[^\\p{L}\\p{N}]+$/u, "").trim() || term;
+  const searchTerm = term.replace(/[^\p{L}\p{N}]+$/u, "").trim() || term;
   const params = new URLSearchParams({
     term: searchTerm, country, media: "music",
     limit: String(Math.max(1, Math.min(50, limit)))
@@ -1061,7 +1061,7 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
     .map(entry => {
       const item = entry.normalized;
       if (type === "artist" && item?.artistId) {
-        const slug = String(item.artist || "").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        const slug = String(item.artist || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         return {
           ...item,
           artistUrl: firstString(item.artistUrl, `https://music.apple.com/${country.toLowerCase()}/artist/${slug}/${item.artistId}`),
