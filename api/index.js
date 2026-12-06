@@ -1041,8 +1041,14 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
 
     // Song searches must match the artist as well as the track/album. This
     // allows queries such as "The Weeknd" and "Blinding Lights The Weeknd".
+    const trackAlbum = [normalized.track, normalized.album].filter(Boolean).join(" ");
     const combined = fieldScore([normalized.track, normalized.artist, normalized.album]
       .filter(Boolean).join(" "));
+    const trackAlbumTokens = normalizedKey(trackAlbum).split(" ").filter(Boolean);
+    const coveredTokens = tokens.filter(token => trackAlbumTokens.includes(token)).length;
+    // If a multi-word query contains terms not present in the track/album,
+    // require an artist match rather than accepting unrelated token overlap.
+    if (tokens.length > 1 && coveredTokens < tokens.length && artistScore === 0) return -1;
     return Math.max(trackScore, albumScore, artistScore, artistScore > 0 ? combined : 0);
   };
 
