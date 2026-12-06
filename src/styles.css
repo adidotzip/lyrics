@@ -1006,7 +1006,7 @@ am-lyrics {
 .community-lyrics-dialog {
   width: min(30rem, calc(100vw - 2rem));
   max-width: min(30rem, calc(100vw - 2rem));
-  max-height: min( min(42rem, calc(100dvh - 2rem)), 100%);
+  max-height: min(42rem, calc(100dvh - 2rem));
   overflow-y: auto;
   overscroll-behavior: contain;
   color: var(--text);
@@ -1041,7 +1041,6 @@ am-lyrics {
   min-height: clamp(150px, 30vh, 240px);
   max-height: min(42vh, 360px);
   resize: vertical;
-  border: 1px solid color-mix(in srgb, var(--line) 1, transparent);
   border: 1px solid var(--line);
   border-radius: 18px;
   padding: 14px 16px;
