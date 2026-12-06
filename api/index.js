@@ -992,6 +992,8 @@ const ITUNES_ENTITIES = {
 };
 const LOOKUP_ENTITIES = {
   song: "song",
+  track: "song",
+  musicTrack: "song",
   album: "album",
   artist: "musicArtist",
   musicVideo: "musicVideo"
