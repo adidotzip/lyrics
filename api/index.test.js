@@ -181,7 +181,7 @@ test("provider health list no longer advertises proxied VGJR sources", async () 
 
 test("QQ Music returns synced LRC lyrics when timestamps are available", async () => {
   const originalFetch = globalThis.fetch;
-  const lrc = "[ti:QQ Synced]\\n[ar:QQ Artist]\\n[00:01.20]First synced line\\n[00:02.40]Second synced line";
+  const lrc = "[ti:QQ Synced]\n[ar:QQ Artist]\n[00:01.20]First synced line\n[00:02.40]Second synced line";
   const encoded = Buffer.from(lrc, "utf8").toString("base64");
   globalThis.fetch = async url => {
     const target = new URL(url);
@@ -191,7 +191,7 @@ test("QQ Music returns synced LRC lyrics when timestamps are available", async (
       }] } } }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (target.hostname === "c.y.qq.com" && target.pathname.includes("fcg_query_lyric_new")) {
-      return new Response(\`MusicJsonCallback(\${JSON.stringify({ code: 0, lyric: encoded })});\`, { status: 200 });
+      return new Response(`MusicJsonCallback(${JSON.stringify({ code: 0, lyric: encoded })});`, { status: 200 });
     }
     if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
     throw new Error("Unexpected request: " + target.href);
@@ -204,7 +204,7 @@ test("QQ Music returns synced LRC lyrics when timestamps are available", async (
     assert.equal(payload.found, true);
     assert.equal(payload.lyrics.provider, "qqmusic");
     assert.match(payload.lyrics.syncedLyrics, /\[00:01.20\]First synced line/);
-    assert.equal(payload.lyrics.plainLyrics, "First synced line\\nSecond synced line");
+    assert.equal(payload.lyrics.plainLyrics, "First synced line\nSecond synced line");
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -234,7 +234,7 @@ test("Deezer returns synced lyrics directly with a server-side ARL cookie", asyn
           { lrc_timestamp: "[00:01.00]", line: "First Deezer line" },
           { lrc_timestamp: "[00:02.00]", line: "Second Deezer line" }
         ],
-        LYRICS_TEXT: "First Deezer line\\nSecond Deezer line"
+        LYRICS_TEXT: "First Deezer line\nSecond Deezer line"
       } }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
