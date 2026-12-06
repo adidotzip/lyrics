@@ -180,11 +180,7 @@ function SongRow({ song: rawSong, onSelect }) {
 function CatalogRow({ item, type, onSelect }) {
   const prefersReducedMotion = useReducedMotion();
   const title = catalogTitle(item, type);
-  const subtitle = type === "artist"
-    ? item?.source === "musicbrainz"
-      ? ["MusicBrainz", item.disambiguation].filter(Boolean).join(" · ")
-      : "Artist · Browse albums"
-    : catalogArtist(item);
+  const subtitle = type === "artist" ? "Artist · Browse albums" : catalogArtist(item);
   const artwork = {
     trackName: title,
     artistName: catalogArtist(item),
