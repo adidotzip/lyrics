@@ -46,7 +46,7 @@ export function validateCommunityLyrics(value) {
     return { valid: false, message: "Keep lyrics under 600 lines and 500 characters per line.", lyrics };
   }
 
-  const hasTimestamp = lines.some(line => /^\s*\[\d{1,3}:\d{1,2}(?:[.:][^\]]*)?\]/.test(line));
+  const hasTimestamp = lines.some(line => /\[\s*[+-]?\d{1,3}\s*:/.test(line));
   if (hasTimestamp && !lines.every(isLrcLine)) {
     return { valid: false, message: "This looks like LRC. Every lyric line needs a valid [mm:ss.xx] timestamp, and seconds must be 00–59.", lyrics };
   }
