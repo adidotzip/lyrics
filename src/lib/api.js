@@ -54,6 +54,25 @@ function lyricsApiPath(song, provider, prefer) {
   return "/api/lyrics?" + params.toString();
 }
 
+export function submitCommunityLyrics(song, lyrics) {
+  return fetch(API_BASE + "/api/community-lyrics", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      trackId: song.trackId,
+      track: song.trackName,
+      artist: song.artistName,
+      album: song.collectionName,
+      duration: song.trackTimeMillis ? song.trackTimeMillis / 1000 : null,
+      lyrics
+    })
+  }).then(async response => {
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload?.message || "Could not submit lyrics.");
+    return payload;
+  });
+}
+
 export function getLyrics(song, signal, provider = "", prefer = "word") {
   return request(lyricsApiPath(song, provider, prefer), { signal });
 }
