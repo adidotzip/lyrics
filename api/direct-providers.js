@@ -41,7 +41,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         });
         const songs = data?.result?.songs;
         if (!Array.isArray(songs)) return [];
-        const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
+        const matches = await Promise.allSettled(songs.slice(0, 3).map(async song => {
           const lyricParams = new URLSearchParams({ id: String(song.id), lv: "-1", kv: "-1", tv: "-1" });
           const lyrics = await request(`https://music.163.com/api/song/lyric?${lyricParams}`, {
             headers: { referer: "https://music.163.com/", "user-agent": "Mozilla/5.0" }
@@ -73,7 +73,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         });
         const songs = search?.data?.song?.itemlist || search?.data?.song?.songlist || [];
         if (!Array.isArray(songs)) return [];
-        const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
+        const matches = await Promise.allSettled(songs.slice(0, 3).map(async song => {
           const mid = firstString(song.songmid, song.mid);
           if (!mid) return [];
           const params = new URLSearchParams({
@@ -117,7 +117,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           songs = fallback?.abslist || [];
         }
         if (!Array.isArray(songs)) return [];
-        const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
+        const matches = await Promise.allSettled(songs.slice(0, 3).map(async song => {
           const id = String(song.rid || song.musicrid || song.MUSICRID || song.id || "").replace(/^MUSIC_/, "");
           if (!id) return [];
           const lyricParams = new URLSearchParams({ musicId: id, httpsStatus: "1" });
@@ -157,7 +157,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         });
         const songs = search?.musics || search?.data?.list || [];
         if (!Array.isArray(songs)) return [];
-        const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
+        const matches = await Promise.allSettled(songs.slice(0, 3).map(async song => {
           const cid = firstString(song.copyrightId, song.cid, song.id);
           if (!cid) return [];
           const lyric = await request(`https://music.migu.cn/v3/api/music/audioPlayer/getLyric?copyrightId=${encodeURIComponent(cid)}`, {
@@ -255,7 +255,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const search = await call(`${root}/track.search?${params}`);
         const tracks = search?.message?.body?.track_list || [];
         if (!Array.isArray(tracks)) return [];
-        const matches = await Promise.allSettled(tracks.slice(0, 5).map(async entry => {
+        const matches = await Promise.allSettled(tracks.slice(0, 3).map(async entry => {
           const track = entry.track || {};
           if (!track.track_id) return [];
           const lyricParams = new URLSearchParams({ app_id: appId, usertoken: userToken, track_id: String(track.track_id), subtitle_format: "lrc" });
