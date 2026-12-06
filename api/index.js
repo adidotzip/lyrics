@@ -1,7 +1,7 @@
 import { createClient } from "@libsql/client";
 import { createHmac } from "node:crypto";
 
-const VERSION = "0.3.2";
+const VERSION = "0.3.3";
 const TIMEOUT_MS = 7000;
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
