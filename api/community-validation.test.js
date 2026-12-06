@@ -9,6 +9,9 @@ test("accepts ordinary plain-text lyrics and section labels", () => {
 test("accepts valid LRC with metadata and timestamped lines", () => {
   const result = validateCommunityLyrics("[ti:Song]\n[ar:Artist]\n[00:01.20]First line\n[00:02.40]Second line");
   assert.equal(result.valid, true);
+  assert.equal(result.isLrc, true);
+  assert.equal(result.plainLyrics, "First line\\nSecond line");
+  assert.match(result.syncedLyrics, /\\[00:01.20\\]First line/);
 });
 
 test("rejects malformed or incomplete LRC timestamps", () => {
