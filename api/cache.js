@@ -165,6 +165,31 @@ export default async function handler(req, res) {
     db = null;
   }
 
+  if (db && isLyrics && (!url.searchParams.get("provider") || url.searchParams.get("provider") === "adi-lyrics")) {
+    try {
+      const trackId = String(url.searchParams.get("trackId") || "").trim();
+      const track = String(url.searchParams.get("track") || url.searchParams.get("title") || url.searchParams.get("q") || "").trim();
+      const artist = String(url.searchParams.get("artist") || "").trim();
+      const match = trackId
+        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
+        : await db.execute({
+            sql: "SELECT track, artist, album, duration, plain_lyrics FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
+            args: [track, artist, artist]
+          });
+      const row = match.rows?.[0];
+      if (row) {
+        const lyrics = {
+          track: String(row.track), artist: String(row.artist), album: row.album ? String(row.album) : null,
+          duration: row.duration == null ? null : Number(row.duration), plainLyrics: String(row.plain_lyrics),
+          syncedLyrics: null, ttml: null, format: "plain", syncLevel: "none", provider: "adi-lyrics"
+        };
+        return send(res, 200, { api: "Adi Lyrics", found: true, lyrics, best: lyrics, sources: ["adi-lyrics"] }, { "x-lyrics-cache": "COMMUNITY" });
+      }
+    } catch (error) {
+      console.warn("Community lyrics lookup failed:", error?.message || "unknown error");
+    }
+  }
+
   if (db && isLyrics) {
     const key = lyricsKey(url);
     if (key) {
