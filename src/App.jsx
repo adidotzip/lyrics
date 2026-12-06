@@ -10,7 +10,7 @@ import {
 import { GlassSearch } from "@/components/liquid-glass/glass-search";
 import {
   artworkUrl, getAlbumTracks, getArtistAlbums, getLyrics, getTopSongs,
-  normalizeSong, readLyricsPayload, searchMusic, searchMusicBrainzArtists, splitLrc
+  normalizeSong, readLyricsPayload, searchMusic, splitLrc
 } from "@/lib/api";
 import { dedupeRecentSongs } from "@/lib/recent";
 
@@ -54,7 +54,7 @@ function formatDuration(milliseconds) {
 }
 
 function catalogTitle(item, type) {
-  if (type === "artist" || type === "mbartist") return item?.artist || item?.artistName || item?.name || "Unknown artist";
+  if (type === "artist") return item?.artist || item?.artistName || item?.name || "Unknown artist";
   return item?.album || item?.collectionName || item?.trackName || item?.track || item?.name || "Unknown album";
 }
 
@@ -212,7 +212,7 @@ function CatalogRow({ item, type, onSelect }) {
   );
 }
 
-function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist, onBrowseMusicBrainzArtist, compact = false }) {
+function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist, compact = false }) {
   const [query, setLocalQuery] = useState("");
   const [selectedLayer, setSelectedLayer] = useState(null);
   const [fieldKey, setFieldKey] = useState(0);
@@ -229,17 +229,15 @@ function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist
 
     if (!await waitForSearchPause(signal)) return [];
     try {
-      const data = type === "mbartist"
-        ? await searchMusicBrainzArtists(value, signal)
-        : await searchMusic(value, signal, type);
+      const data = await searchMusic(value, signal, type);
       if (!Array.isArray(data?.results)) throw new Error("The catalogue returned an unexpected response.");
       const suggestions = data.results.slice(0, 7).map(raw => {
-        const item = type === "song" ? normalizeSong(raw) : type === "mbartist" ? { ...raw, source: "musicbrainz" } : raw;
+        const item = type === "song" ? normalizeSong(raw) : raw;
         if (!item) return null;
         return {
           value: JSON.stringify({ kind: type, item }),
           label: type === "song" ? item.trackName : catalogTitle(item, type),
-          description: type === "song" ? item.artistName : type === "album" ? catalogArtist(item) : type === "mbartist" ? [ "MusicBrainz", item.disambiguation ].filter(Boolean).join(" · ") : "Browse albums and tracks",
+          description: type === "song" ? item.artistName : type === "album" ? catalogArtist(item) : "Browse albums and tracks",
           keywords: [item?.collectionName, item?.album, item?.artist, item?.artistName].filter(Boolean)
         };
       }).filter(Boolean);
@@ -281,7 +279,6 @@ function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist
             if (action.kind === "song") return onSelect(action.item);
             if (action.kind === "album") return onBrowseAlbum(action.item);
             if (action.kind === "artist") return onBrowseArtist(action.item);
-            if (action.kind === "mbartist") return onBrowseMusicBrainzArtist(action.item);
           } catch (error) {
             console.error("Could not open the selected music result.", error);
           }
@@ -290,7 +287,6 @@ function SearchBox({ onChange, onSelect, onSearch, onBrowseAlbum, onBrowseArtist
         layers={[
           { value: "song", label: "Songs", icon: <AppIcon name="music_note" size={16} />, search: (term, signal) => searchLayer("song", term, signal) },
           { value: "artist", label: "Artists · iTunes", icon: <AppIcon name="person" size={16} />, search: (term, signal) => searchLayer("artist", term, signal) },
-          { value: "mbartist", label: "Artists · MusicBrainz", icon: <AppIcon name="library_music" size={16} />, search: (term, signal) => searchLayer("mbartist", term, signal) },
           { value: "album", label: "Albums", icon: <AppIcon name="album" size={16} />, search: (term, signal) => searchLayer("album", term, signal) }
         ]}
       />
@@ -756,7 +752,7 @@ function App() {
   const runSearch = useCallback(async (term, type = "song", updateUrl = false) => {
     const value = normalizeSearchQuery(term);
     if (!value) return;
-    const safeType = ["song", "album", "artist", "mbartist"].includes(type) ? type : "song";
+    const safeType = ["song", "album", "artist"].includes(type) ? type : "song";
     searchRetryRef.current = () => runSearch(value, safeType, false);
     searchAbort.current?.abort();
     const controller = new AbortController();
@@ -765,7 +761,7 @@ function App() {
     setLastQuery(value);
     setSearchType(safeType);
     setResultKind(safeType);
-    setResultHeading(safeType === "song" ? "Songs" : safeType === "album" ? "Albums" : safeType === "mbartist" ? "Artists · MusicBrainz" : "Artists");
+    setResultHeading(safeType === "song" ? "Songs" : safeType === "album" ? "Albums" : "Artists");
     setSearchBusy(true);
     setSearchError("");
     setResults([]);
@@ -774,21 +770,14 @@ function App() {
       window.history.pushState({ page: "search" }, "", "/?" + params.toString());
     }
     try {
-      const data = safeType === "mbartist"
-        ? await searchMusicBrainzArtists(value, controller.signal)
-        : await searchMusic(value, controller.signal, safeType);
+      const data = await searchMusic(value, controller.signal, safeType);
       if (!Array.isArray(data?.results)) throw new Error("The music catalogue returned an unexpected response.");
-      setResults(safeType === "song" ? data.results.map(normalizeSong).filter(Boolean) :
-        safeType === "mbartist" ? data.results.map(item => ({ ...item, source: "musicbrainz" })) : data.results);
+      setResults(safeType === "song" ? data.results.map(normalizeSong).filter(Boolean) : data.results);
     } catch (error) {
       if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(getSearchErrorMessage(error, "Search failed. Please try again."));
     } finally {
       if (!controller.signal.aborted) setSearchBusy(false);
     }
-  }, []);
-
-  const openMusicBrainzArtist = useCallback(artist => {
-    if (artist?.url) window.open(artist.url, "_blank", "noopener,noreferrer");
   }, []);
 
   const browseArtist = useCallback(async (artist, updateUrl = true) => {
@@ -1079,7 +1068,6 @@ function App() {
                   onSearch={(term, type) => runSearch(term, type, true)}
                   onBrowseAlbum={browseAlbum}
                   onBrowseArtist={browseArtist}
-                  onBrowseMusicBrainzArtist={openMusicBrainzArtist}
                 />
               </div>
 
@@ -1132,7 +1120,6 @@ function App() {
                 onSearch={(term, type) => runSearch(term, type, true)}
                 onBrowseAlbum={browseAlbum}
                 onBrowseArtist={browseArtist}
-                onBrowseMusicBrainzArtist={openMusicBrainzArtist}
               />
               {searchError && (
                 <div className="state-panel state-error">
@@ -1152,7 +1139,7 @@ function App() {
                     <AnimatePresence initial={false}>
                       {resultKind === "song"
                         ? results.map((song, index) => <SongRow key={song.trackId || song.trackName + "-" + index} song={song} onSelect={selectSong} />)
-                        : results.map((item, index) => <CatalogRow key={(item.artistId || item.collectionId || item.id || catalogTitle(item, resultKind === "mbartist" ? "artist" : resultKind)) + "-" + index} item={item} type={resultKind === "mbartist" ? "artist" : resultKind} onSelect={resultKind === "mbartist" ? openMusicBrainzArtist : resultKind === "artist" ? browseArtist : browseAlbum} />)}
+                        : results.map((item, index) => <CatalogRow key={(item.artistId || item.collectionId || item.id || catalogTitle(item, resultKind)) + "-" + index} item={item} type={resultKind} onSelect={resultKind === "artist" ? browseArtist : browseAlbum} />)}
                     </AnimatePresence>
                   </div>
                 </div>
