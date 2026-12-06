@@ -13,7 +13,7 @@ function makeLrc(lines) {
     const words = firstString(line?.words, line?.text, line?.lineLyric);
     if (!Number.isFinite(time) || !words) continue;
     const cs = Math.floor(time / 10);
-    output.push(\`[${String(Math.floor(cs / 6000)).padStart(2, "0")}:${String((cs % 6000) / 100).padStart(5, "0")}]${words}\`);
+    output.push(`[${String(Math.floor(cs / 6000)).padStart(2, "0")}:${String((cs % 6000) / 100).padStart(5, "0")}]${words}`);
   }
   return output.length ? output.join("\n") : null;
 }
@@ -34,14 +34,14 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
         if (!query) return [];
         const params = new URLSearchParams({ type: "1", limit: "8", offset: "0", s: query });
-        const data = await request(\`https://music.163.com/api/search/pc?${params}\`, {
+        const data = await request(`https://music.163.com/api/search/pc?${params}`, {
           headers: { referer: "https://music.163.com/", "user-agent": "Mozilla/5.0" }
         });
         const songs = data?.result?.songs;
         if (!Array.isArray(songs)) return [];
         const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
           const lyricParams = new URLSearchParams({ id: String(song.id), lv: "-1", kv: "-1", tv: "-1" });
-          const lyrics = await request(\`https://music.163.com/api/song/lyric?${lyricParams}\`, {
+          const lyrics = await request(`https://music.163.com/api/song/lyric?${lyricParams}`, {
             headers: { referer: "https://music.163.com/", "user-agent": "Mozilla/5.0" }
           });
           const lrc = firstString(lyrics?.lrc?.lyric, lyrics?.klyric?.lyric, lyrics?.tlyric?.lyric);
@@ -66,7 +66,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const searchParams = new URLSearchParams({
           key: query, format: "json", outCharset: "utf-8", platform: "yqq", needNewCode: "0"
         });
-        const search = await request(\`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?${searchParams}\`, {
+        const search = await request(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?${searchParams}`, {
           headers: { referer: "https://y.qq.com/" }
         });
         const songs = search?.data?.song?.itemlist || search?.data?.song?.songlist || [];
@@ -78,7 +78,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
             songmid: mid, format: "json", outCharset: "utf-8", platform: "yqq",
             needNewCode: "0", callback: "MusicJsonCallback"
           });
-          const raw = await request(\`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?${params}\`, {
+          const raw = await request(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?${params}`, {
             headers: { referer: "https://y.qq.com/" }
           });
           const body = parseJsonp(raw);
@@ -107,11 +107,11 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         if (!query) return [];
         const params = new URLSearchParams({ key: query, pn: "1", rn: "8", httpsStatus: "1" });
         const headers = { referer: "https://www.kuwo.cn/", "user-agent": "Mozilla/5.0" };
-        let search = await request(\`https://www.kuwo.cn/api/www/search/searchMusicBykeyWord?${params}\`, { headers });
+        let search = await request(`https://www.kuwo.cn/api/www/search/searchMusicBykeyWord?${params}`, { headers });
         let songs = search?.data?.list || search?.data?.musicList || [];
         if (!Array.isArray(songs) || !songs.length) {
           const fallbackParams = new URLSearchParams({ client: "kt", all: query, pn: "0", rn: "8", uid: "0", ver: "kwplayer_ar_9.2.2.1", vipver: "1", show_copyright_off: "1", new_format: "1", ft: "music", encoding: "utf8", rformat: "json" });
-          const fallback = await request(\`https://search.kuwo.cn/r.s?${fallbackParams}\`, { headers });
+          const fallback = await request(`https://search.kuwo.cn/r.s?${fallbackParams}`, { headers });
           songs = fallback?.abslist || [];
         }
         if (!Array.isArray(songs)) return [];
@@ -119,10 +119,10 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           const id = String(song.rid || song.musicrid || song.MUSICRID || song.id || "").replace(/^MUSIC_/, "");
           if (!id) return [];
           const lyricParams = new URLSearchParams({ musicId: id, httpsStatus: "1" });
-          let lyric = await request(\`https://m.kuwo.cn/newh5/singles/songinfoandlrc?${lyricParams}\`, { headers: { ...headers, referer: "https://m.kuwo.cn/" } });
+          let lyric = await request(`https://m.kuwo.cn/newh5/singles/songinfoandlrc?${lyricParams}`, { headers: { ...headers, referer: "https://m.kuwo.cn/" } });
           let rows = lyric?.data?.lrclist || [];
           if (!Array.isArray(rows) || !rows.length) {
-            lyric = await request(\`https://www.kuwo.cn/openapi/v1/www/lyric/getlyric?${lyricParams}\`, { headers });
+            lyric = await request(`https://www.kuwo.cn/openapi/v1/www/lyric/getlyric?${lyricParams}`, { headers });
             rows = lyric?.data?.lrclist || [];
           }
           const lrc = Array.isArray(rows) ? rows.map(row => {
@@ -130,7 +130,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
             const text = firstString(row.lineLyric, row.lyric);
             if (!Number.isFinite(seconds) || !text) return null;
             const centiseconds = Math.floor(seconds * 100);
-            return \`[${String(Math.floor(centiseconds / 6000)).padStart(2, "0")}:${String((centiseconds % 6000) / 100).padStart(5, "0")}]${text}\`;
+            return `[${String(Math.floor(centiseconds / 6000)).padStart(2, "0")}:${String((centiseconds % 6000) / 100).padStart(5, "0")}]${text}`;
           }).filter(Boolean).join("\n") : "";
           if (!lrc) return [];
           return normalizeMany({
@@ -150,7 +150,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
         if (!query) return [];
         const params = new URLSearchParams({ keyword: query, type: "2", rows: "10", pgc: "1" });
-        const search = await request(\`https://m.music.migu.cn/migu/remoting/scr_search_tag?${params}\`, {
+        const search = await request(`https://m.music.migu.cn/migu/remoting/scr_search_tag?${params}`, {
           headers: { referer: "https://m.music.migu.cn/", "user-agent": "Mozilla/5.0" }
         });
         const songs = search?.musics || search?.data?.list || [];
@@ -158,7 +158,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
           const cid = firstString(song.copyrightId, song.cid, song.id);
           if (!cid) return [];
-          const lyric = await request(\`https://music.migu.cn/v3/api/music/audioPlayer/getLyric?copyrightId=${encodeURIComponent(cid)}\`, {
+          const lyric = await request(`https://music.migu.cn/v3/api/music/audioPlayer/getLyric?copyrightId=${encodeURIComponent(cid)}`, {
             headers: { referer: "https://music.migu.cn/", "user-agent": "Mozilla/5.0" }
           });
           const raw = firstString(lyric?.lyric, lyric?.data?.lyric, lyric?.lyricContent, lyric?.data?.lyricContent);
@@ -181,7 +181,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const artist = input.artist;
         const title = input.track || input.query;
         if (!artist || !title) return [];
-        const data = await request(\`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}\`);
+        const data = await request(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`);
         const lyrics = firstString(data?.lyrics);
         if (!lyrics) return [];
         return normalizeMany({ trackName: input.track, artistName: artist, albumName: input.album, plainLyrics: lyrics }, "lyricsovh");
@@ -195,7 +195,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const term = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
         if (!term) return [];
         const searchParams = new URLSearchParams({ term, entity: "song", limit: "5", country: (process.env.APPLE_MUSIC_STOREFRONT || "us").toLowerCase() });
-        const catalog = await request(\`https://itunes.apple.com/search?${searchParams}\`);
+        const catalog = await request(`https://itunes.apple.com/search?${searchParams}`);
         const items = Array.isArray(catalog?.results) ? catalog.results : [];
         const wantedTitle = normalizedKey(input.track || "");
         const wantedArtist = normalizedKey(input.artist || "");
@@ -208,8 +208,8 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         }).sort((a, b) => b.score - a.score);
         const best = ranked[0];
         if (!best?.item?.trackId || (input.track && input.artist && best.score < 10)) return [];
-        const lyrics = await request(\`https://amp-api.music.apple.com/v1/catalog/${encodeURIComponent((process.env.APPLE_MUSIC_STOREFRONT || "us").toLowerCase())}/songs/${best.item.trackId}/lyrics\`, {
-          headers: { authorization: \`Bearer ${token}\`, origin: "https://music.apple.com", referer: "https://music.apple.com/" }
+        const lyrics = await request(`https://amp-api.music.apple.com/v1/catalog/${encodeURIComponent((process.env.APPLE_MUSIC_STOREFRONT || "us").toLowerCase())}/songs/${best.item.trackId}/lyrics`, {
+          headers: { authorization: `Bearer ${token}`, origin: "https://music.apple.com", referer: "https://music.apple.com/" }
         });
         const data = lyrics?.data?.[0]?.attributes || lyrics?.data?.[0] || lyrics?.attributes || lyrics;
         const ttml = firstString(data?.ttml, data?.text, data?.lyrics);
@@ -227,18 +227,18 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const root = "https://apic-desktop.musixmatch.com/ws/1.1";
         const appId = "web-desktop-app-v1.0";
         const headers = { "user-agent": "Mozilla/5.0", referer: "https://www.musixmatch.com/", origin: "https://www.musixmatch.com" };
-        const tokenResponse = await request(\`${root}/token.get?app_id=${appId}\`, { headers });
+        const tokenResponse = await request(`${root}/token.get?app_id=${appId}`, { headers });
         const userToken = firstString(tokenResponse?.message?.body?.user_token);
         if (!userToken) return [];
         const params = new URLSearchParams({ app_id: appId, usertoken: userToken, q: query, page_size: "5", page: "1", s_track_rating: "desc", f_has_lyrics: "1" });
-        const search = await request(\`${root}/track.search?${params}\`, { headers });
+        const search = await request(`${root}/track.search?${params}`, { headers });
         const tracks = search?.message?.body?.track_list || [];
         if (!Array.isArray(tracks)) return [];
         const matches = await Promise.allSettled(tracks.slice(0, 5).map(async entry => {
           const track = entry.track || {};
           if (!track.track_id) return [];
           const lyricParams = new URLSearchParams({ app_id: appId, usertoken: userToken, track_id: String(track.track_id), subtitle_format: "lrc" });
-          let lyricData = await request(\`${root}/track.subtitle.get?${lyricParams}\`, { headers });
+          let lyricData = await request(`${root}/track.subtitle.get?${lyricParams}`, { headers });
           let raw = firstString(lyricData?.message?.body?.subtitle?.subtitle_body);
           if (raw) {
             try {
@@ -248,12 +248,12 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
                 const words = firstString(line?.text);
                 if (!Number.isFinite(seconds) || !words) return "";
                 const cs = Math.floor(seconds * 100);
-                return \`[${String(Math.floor(cs / 6000)).padStart(2, "0")}:${String((cs % 6000) / 100).padStart(5, "0")}]${words}\`;
+                return `[${String(Math.floor(cs / 6000)).padStart(2, "0")}:${String((cs % 6000) / 100).padStart(5, "0")}]${words}`;
               }).filter(Boolean).join("\n");
             } catch {}
           }
           if (!raw) {
-            lyricData = await request(\`${root}/track.lyrics.get?${new URLSearchParams({ app_id: appId, usertoken: userToken, track_id: String(track.track_id) })}\`, { headers });
+            lyricData = await request(`${root}/track.lyrics.get?${new URLSearchParams({ app_id: appId, usertoken: userToken, track_id: String(track.track_id) })}`, { headers });
             raw = firstString(lyricData?.message?.body?.lyrics?.lyrics_body);
           }
           if (!raw) return [];
@@ -282,7 +282,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const clientVersion = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/)?.[1] || "1.20250101.01.00";
         if (!apiKey) return [];
         const context = { client: { clientName: "WEB_REMIX", clientVersion, hl: "en", gl: "US" } };
-        const search = await request(\`https://music.youtube.com/youtubei/v1/search?key=${encodeURIComponent(apiKey)}\`, {
+        const search = await request(`https://music.youtube.com/youtubei/v1/search?key=${encodeURIComponent(apiKey)}`, {
           method: "POST", headers, body: JSON.stringify({ context, query, params: "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D" })
         });
         const shelves = search?.contents?.tabbedSearchResultsRenderer?.tabs?.flatMap(tab =>
@@ -298,7 +298,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           }
         }
         if (!videoIds.length) return [];
-        const next = await request(\`https://music.youtube.com/youtubei/v1/next?key=${encodeURIComponent(apiKey)}\`, {
+        const next = await request(`https://music.youtube.com/youtubei/v1/next?key=${encodeURIComponent(apiKey)}`, {
           method: "POST", headers, body: JSON.stringify({ context, videoId: videoIds[0] })
         });
         const tabs = next?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
@@ -308,7 +308,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         });
         const browseId = firstString(lyricsTab?.tabRenderer?.endpoint?.browseEndpoint?.browseId);
         if (!browseId) return [];
-        const browse = await request(\`https://music.youtube.com/youtubei/v1/browse?key=${encodeURIComponent(apiKey)}\`, {
+        const browse = await request(`https://music.youtube.com/youtubei/v1/browse?key=${encodeURIComponent(apiKey)}`, {
           method: "POST", headers, body: JSON.stringify({ context, browseId })
         });
         const sections = browse?.contents?.sectionListRenderer?.contents || [];
