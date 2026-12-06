@@ -1,6 +1,7 @@
 import { createClient } from "@libsql/client";
+import { createHmac } from "node:crypto";
 
-const VERSION = "0.3.2";
+const VERSION = "0.3.3";
 const TIMEOUT_MS = 7000;
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
@@ -178,13 +179,15 @@ function normalizeLyrics(data, provider, formatHint = null) {
     provider
   };
 }
-async function request(url) {
+async function request(url, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: {
-      accept: "application/json, text/plain, */*", "user-agent": USER_AGENT
-    }});
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers: { accept: "application/json, text/plain, */*", "user-agent": USER_AGENT, ...(options.headers || {}) }
+    });
     const body = await response.text();
     if (body.length > 1500000) throw new Error("Provider response too large");
     if (!response.ok) {
@@ -194,7 +197,7 @@ async function request(url) {
       throw error;
     }
     const type = response.headers.get("content-type") || "";
-    if (type.includes("application/json") || /^[\s]*[\[{]/.test(body)) return JSON.parse(body);
+    if (type.includes("application/json") || /^[\\s]*[\\[{]/.test(body)) return JSON.parse(body);
     return body;
   } finally { clearTimeout(timer); }
 }
@@ -264,6 +267,53 @@ function isPlausibleLyricsMatch(result, input) {
   if (input.duration != null && result.duration != null &&
       Math.abs(Number(input.duration) - Number(result.duration)) > 20) return false;
   return true;
+}
+
+let spotifyCredentialCache = null;
+
+function decodeSpotifySecret() {
+  const encoded = ',7/*F("rLJ2oxaKL^f+E1xvP@N';
+  return Buffer.from(Array.from(encoded, (character, index) =>
+    character.charCodeAt(0) ^ ((index % 33) + 9)
+  ));
+}
+
+function spotifyTotp(secret) {
+  const message = Buffer.alloc(8);
+  message.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const digest = createHmac("sha1", secret).update(message).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+
+async function getSpotifyCredentials(forceRefresh = false) {
+  if (!forceRefresh && spotifyCredentialCache && spotifyCredentialCache.expiresAt > Date.now()) return spotifyCredentialCache;
+  const envAccess = text(process.env.SPOTIFY_ACCESS_TOKEN);
+  const envClient = text(process.env.SPOTIFY_CLIENT_TOKEN);
+  if (envAccess && envClient) return { accessToken: envAccess, clientToken: envClient, expiresAt: Date.now()+300000, fromEnvironment: true };
+
+  const commonHeaders = {
+    origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
+    accept: "application/json",
+    ...(text(process.env.SPOTIFY_COOKIES) ? { cookie: text(process.env.SPOTIFY_COOKIES) } : {})
+  };
+  const totp = spotifyTotp(decodeSpotifySecret());
+  const tokenUrl = new URL("https://open.spotify.com/api/token");
+  for (const [key,value] of Object.entries({reason:"init",productType:"mobile-web-player",totp,totpServer:totp,totpVer:"61"})) tokenUrl.searchParams.set(key,value);
+  const [access, client] = await Promise.all([
+    request(tokenUrl.toString(), { headers: commonHeaders }),
+    request("https://clienttoken.spotify.com/v1/clienttoken", {
+      method:"POST",
+      headers:{...commonHeaders,origin:"https://clienttoken.spotify.com","content-type":"application/json"},
+      body:JSON.stringify({client_data:{client_version:"1.0",client_id:"f6a40776580943a7bc5173125a1e8832",js_sdk_data:{}}})
+    })
+  ]);
+  const accessToken = firstString(access?.accessToken);
+  const clientToken = firstString(client?.granted_token?.token);
+  if (!accessToken || !clientToken) return { accessToken:null, clientToken:null, expiresAt:0, fromEnvironment:false };
+  const expiry = Number(access?.accessTokenExpirationTimestampMs) || Date.now()+45*60*1000;
+  spotifyCredentialCache = { accessToken, clientToken, expiresAt:Math.min(expiry,Date.now()+50*60*1000), fromEnvironment:false };
+  return spotifyCredentialCache;
 }
 
 const providers = [
@@ -362,20 +412,115 @@ const providers = [
     }));
     return settled.flatMap(r => r.status === "fulfilled" ? r.value : []);
   }},
-  { id: "vgjr-spotify", async search(input) {
-    return normalizeMany(await request(`https://api.vgjr.top/lyrics/spotify?q=${encodeURIComponent(input.query)}`), "vgjr-spotify");
+  { id: "spotify", async search(input) {
+    const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
+    if (!query) return [];
+    let credentials;
+    try { credentials = await getSpotifyCredentials(); } catch { return []; }
+    if (!credentials?.accessToken || !credentials?.clientToken) return [];
+
+    const searchSpotify = token => request("https://api-partner.spotify.com/pathfinder/v2/query", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json", origin: "https://open.spotify.com",
+        referer: "https://open.spotify.com/", authorization: `Bearer ${token}`,
+        "app-platform": "WebPlayer", "client-token": credentials.clientToken
+      },
+      body: JSON.stringify({
+        variables: { searchTerm: query, offset: 0, limit: 1, numberOfTopResults: 1,
+          includeAudiobooks: false, includeArtistHasConcertsField: false,
+          includePreReleases: false, includeAuthors: false },
+        operationName: "searchDesktop",
+        extensions: { persistedQuery: { version: 1, sha256Hash: "fcad5a3e0d5af727fb76966f06971c19cfa2275e6ff7671196753e008611873c" } }
+      })
+    });
+
+    let search;
+    try { search = await searchSpotify(credentials.accessToken); }
+    catch (error) {
+      if (error.status !== 401 || credentials.fromEnvironment) return [];
+      spotifyCredentialCache = null;
+      try {
+        credentials = await getSpotifyCredentials(true);
+        if (!credentials.accessToken || !credentials.clientToken) return [];
+        search = await searchSpotify(credentials.accessToken);
+      } catch { return []; }
+    }
+    const track = search?.data?.searchV2?.tracksV2?.items?.[0]?.item?.data;
+    const trackId = firstString(track?.id, track?.uri?.split(":").pop());
+    if (!trackId) return [];
+
+    let lyricData;
+    const lyricsUrl = `https://spclient.wg.spotify.com/color-lyrics/v2/track/${encodeURIComponent(trackId)}?format=json&vnext=true`;
+    try {
+      lyricData = await request(lyricsUrl, { headers: {
+        origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
+        authorization: `Bearer ${credentials.accessToken}`, "app-platform": "WebPlayer"
+      }});
+    } catch (error) {
+      if (error.status !== 401 || credentials.fromEnvironment) return [];
+      spotifyCredentialCache = null;
+      try {
+        credentials = await getSpotifyCredentials(true);
+        if (!credentials.accessToken || !credentials.clientToken) return [];
+        lyricData = await request(lyricsUrl, { headers: {
+          origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
+          authorization: `Bearer ${credentials.accessToken}`, "app-platform": "WebPlayer"
+        }});
+      } catch { return []; }
+    }
+
+    const rawLines = Array.isArray(lyricData?.lyrics?.lines) ? lyricData.lyrics.lines : [];
+    const syncLyrics = rawLines.map(line => ({
+      startTimeMs: Number(line.startTimeMs),
+      words: String(line.words || "").replaceAll("♪", "").trim()
+    })).filter(line => Number.isFinite(line.startTimeMs) && line.words);
+    if (!syncLyrics.length) return [];
+    const artists = track?.artists?.items?.map(item => firstString(item?.profile?.name, item?.name))
+      .filter(Boolean) || [];
+    const durationMs = Number(track?.duration?.totalMilliseconds);
+    return normalizeMany({
+      trackName: firstString(track?.name),
+      artistName: firstString(artists.join(", ")),
+      albumName: firstString(track?.albumOfTrack?.name),
+      duration: Number.isFinite(durationMs) ? durationMs / 1000 : null,
+      plainLyrics: syncLyrics.map(line => line.words).join("\n"),
+      syncedLyrics: syncArrayToLrc(syncLyrics),
+      syncLyrics
+    }, "spotify");
   }},
-  { id: "vgjr-kugou", async search(input) {
-    return normalizeMany(await request(`https://api.vgjr.top/lyrics/kugou?q=${encodeURIComponent(input.query)}`), "vgjr-kugou");
-  }},
-  { id: "vgjr-shazam", async search(input) {
-    return normalizeMany(await request(`https://api.vgjr.top/lyrics/shazam?q=${encodeURIComponent(input.query)}`), "vgjr-shazam");
-  }},
-  { id: "vgjr-tidal", async search(input) {
-    return normalizeMany(await request(`https://api.vgjr.top/lyrics/tidal?q=${encodeURIComponent(input.query)}`), "vgjr-tidal");
-  }},
-  { id: "vgjr-deezer", async search(input) {
-    return normalizeMany(await request(`https://api.vgjr.top/lyrics/deezer?q=${encodeURIComponent(input.query)}`), "vgjr-deezer");
+  { id: "kugou", async search(input) {
+    const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
+    if (!query) return [];
+    const headers = { referer: "https://www.kugou.com/" };
+    const recommendation = await request(`https://searchrecommend.kugou.com/get/complex?word=${encodeURIComponent(query)}`, { headers });
+    const songs = recommendation?.data?.song;
+    if (!Array.isArray(songs) || !songs.length) return [];
+    const song = songs[0];
+    const title = firstString(song.songname);
+    const artist = firstString(song.singername);
+    const keyword = [artist, title].filter(Boolean).join(" - ");
+    if (!keyword) return [];
+    const search = await request(`https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${encodeURIComponent(keyword)}`, { headers });
+    const candidates = Array.isArray(search?.candidates) ? search.candidates : [];
+    const candidate = candidates.find(item => item?.id && item?.accesskey);
+    if (!candidate) return [];
+    const download = await request(`https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(candidate.id)}&accesskey=${encodeURIComponent(candidate.accesskey)}&fmt=lrc`, { headers });
+    if (!download?.content) return [];
+    let lrc = String(download.content);
+    try { lrc = Buffer.from(lrc, "base64").toString("utf8"); } catch {}
+    const cleaned = lrc.split("\n")
+      .filter(line => !/^\[[a-zA-Z]+:[^\]]*\]$/.test(line.trim())).join("\n").trim();
+    if (!cleaned || !/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(cleaned)) return [];
+    const plainLyrics = cleaned.split("\n")
+      .map(line => line.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, ""))
+      .filter(line => line.trim()).join("\n").trim();
+    if (!plainLyrics) return [];
+    return normalizeMany({
+      trackName: title, artistName: artist,
+      albumName: firstString(song.album_name, candidate.album),
+      plainLyrics, syncedLyrics: cleaned
+    }, "kugou");
   }},
   { id: "popcat", fallbackOnly: true, async search(input) {
     const data = await request(`https://api.popcat.xyz/v2/lyrics?song=${encodeURIComponent(input.query || input.track)}`);
