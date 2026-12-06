@@ -2,6 +2,7 @@
   "rewrites": [
     { "source": "/api/music/top", "destination": "/api/cache.js" },
     { "source": "/api/lyrics", "destination": "/api/cache.js" },
+    { "source": "/api/community-lyrics", "destination": "/api/cache.js" },
     { "source": "/api/search", "destination": "/api/cache.js" },
     { "source": "/api/music/:path*", "destination": "/api/index.js" },
     { "source": "/api/metadata", "destination": "/api/index.js" },
