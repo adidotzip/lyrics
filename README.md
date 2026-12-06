@@ -41,10 +41,31 @@ The API checks multiple sources, including:
 - [Unison](https://lyrics-api-docs.boidu.dev/unison)
 - [AMLL TTML Database](https://github.com/amll-dev/amll-ttml-db)
 - Spotify Web Player lyrics, retrieved directly by this API
-- KuGou lyrics, retrieved directly by this API
+- KuGou, QQ Music, NetEase Cloud Music, Kuwo and Migu, queried directly
+- Musixmatch, queried directly through its desktop web API
+- YouTube Music, queried directly through InnerTube
+- Apple Music's catalog lyrics endpoint (requires your own developer token)
+- [Lyrics.ovh](https://lyrics.ovh/) as a plain-text source
 - [Popcat](https://api.popcat.xyz/v2/lyrics) as a fallback
 
-lrc.red and lrcMUX are treated as primary sources. Spotify and KuGou are queried directly, without routing requests through a third-party lyrics aggregator. Spotify's lyrics endpoint is an undocumented Web Player endpoint and can change or restrict access; the provider is isolated so failures do not stop other sources. Shazam, Tidal and Deezer are not currently enabled as providers rather than being proxied through another API.
+These adapters call their respective upstream services directly. No request is routed through a third-party lyrics aggregator or proxy. Some providers use undocumented or web-client endpoints and can change, rate-limit, or restrict access. Each adapter is isolated so a failing provider does not stop the others. Shazam is a music-recognition/metadata service rather than an independent lyrics source. Tidal and Deezer do not currently expose a reliable, unauthenticated direct lyrics endpoint for this API, so they are not advertised as active lyrics providers.
+
+### Additional provider configuration
+
+Apple Music direct lyrics are optional. Add your own Apple Music developer token in Vercel:
+
+```env
+APPLE_MUSIC_DEVELOPER_TOKEN=your_developer_token
+APPLE_MUSIC_STOREFRONT=us
+```
+
+YouTube Music can use a logged-in session cookie when anonymous InnerTube access is restricted:
+
+```env
+YT_MUSIC_COOKIES=your_youtube_music_cookie_header
+```
+
+The provider still attempts direct anonymous access first. Keep cookies and developer tokens server-side only. Do not prefix them with `VITE_`.
 
 ### Spotify provider configuration
 
@@ -86,7 +107,7 @@ This uses the same lyrics resolver as `/api/lyrics`. You can search with a title
 curl "https://lyrics.adi.rest/api/search?q=E85%20Don%20Toliver&prefer=word"
 ```
 
-Provider IDs include `lrclib`, `betterlyrics`, `unison`, `amll-ttml-db`, `lrc-red`, `lrcmux`, `spotify`, `kugou` and `popcat`.
+Provider IDs include `lrclib`, `betterlyrics`, `unison`, `amll-ttml-db`, `lrc-red`, `lrcmux`, `spotify`, `kugou`, `netease`, `qqmusic`, `kuwo`, `migu`, `musixmatch`, `youtube-music`, `apple-music`, `lyricsovh` and `popcat`.
 
 ### Get song metadata
 
