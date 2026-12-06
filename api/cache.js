@@ -187,10 +187,19 @@ export default async function handler(req, res) {
           });
       const row = match.rows?.[0];
       if (row) {
+        const storedLyrics = String(row.plain_lyrics);
+        const isLrc = /^\\s*\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\]/m.test(storedLyrics);
+        const syncedLyrics = isLrc
+          ? storedLyrics.split(/\\r?\\n/).filter(line => !/^\\s*\\[(?:ti|ar|al|by|re|ve|length|offset|kana|la|au|tool|id):/i.test(line)).join("\\n")
+          : null;
+        const plainLyrics = isLrc
+          ? syncedLyrics.split(/\\r?\\n/).map(line => line.replace(/^(?:\\[\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?\\])+\\s*/, "")).join("\\n").trim()
+          : storedLyrics;
         const lyrics = {
           track: String(row.track), artist: String(row.artist), album: row.album ? String(row.album) : null,
-          duration: row.duration == null ? null : Number(row.duration), plainLyrics: String(row.plain_lyrics),
-          syncedLyrics: null, ttml: null, format: "plain", syncLevel: "none", provider: "adi-lyrics"
+          duration: row.duration == null ? null : Number(row.duration), plainLyrics,
+          syncedLyrics, ttml: null, format: isLrc ? "lrc" : "plain",
+          syncLevel: isLrc ? "line" : "none", provider: "adi-lyrics"
         };
         return send(res, 200, { api: "Adi Lyrics", found: true, lyrics, best: lyrics, sources: ["adi-lyrics"] }, { "x-lyrics-cache": "COMMUNITY" });
       }
