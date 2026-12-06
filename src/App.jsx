@@ -1263,10 +1263,10 @@ function App() {
                       <button className="text-action" type="button" onClick={() => loadLyrics(selectedSong, lyricsSource)}>Try again <AppIcon name="arrow_outward" size={14} /></button>
                     </div>
                   )}
-                  {!lyricsBusy && !lyricsError && !lyrics && selectedSong && (
+                  {!lyricsBusy && !lyrics && selectedSong && (
                     <div className="lyrics-empty">
                       <AppIcon name="album" size={30} />
-                      <h3>Lyrics aren’t available yet</h3>
+                      <h3>{lyricsError ? "No lyrics found" : "Lyrics aren’t available yet"}</h3>
                       <p>Be the first to add lyrics for this song.</p>
                       <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
                         <GlassDialogTrigger size="sm">Submit lyrics</GlassDialogTrigger>
