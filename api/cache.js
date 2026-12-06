@@ -1,5 +1,6 @@
 import { createClient } from "@libsql/client";
 import lyricsHandler from "./index.js";
+import { validateCommunityLyrics } from "../src/lib/community-lyrics.js";
 
 const TURSO_URL = "libsql://lyrics-adidotzip.aws-ap-south-1.turso.io";
 let client;
@@ -107,20 +108,28 @@ export default async function handler(req, res) {
   const url = new URL(req.url, "https://lyrics.adi.rest");
   const isCommunityLyrics = ["/api/community-lyrics", "/community-lyrics"].includes(url.pathname);
   if (req.method === "POST" && isCommunityLyrics) {
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    const track = String(body.track || "").trim().slice(0, 200);
-    const artist = String(body.artist || "").trim().slice(0, 200);
-    const album = String(body.album || "").trim().slice(0, 200);
-    const lyrics = String(body.lyrics || "").trim();
-    const trackId = String(body.trackId || "").trim().slice(0, 80);
-    const duration = Number(body.duration) || null;
-    if (!track || !artist || lyrics.length < 10 || lyrics.length > 30000) {
-      return send(res, 400, { error: "invalid_submission", message: "Add the song title, artist and lyrics (10 to 30,000 characters)." });
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const track = String(body.track || "").trim();
+    const artist = String(body.artist || "").trim();
+    const album = String(body.album || "").trim();
+    const trackId = String(body.trackId || "").trim();
+    const durationValue = Number(body.duration);
+    const duration = Number.isFinite(durationValue) && durationValue > 0 && durationValue <= 86400 ? durationValue : null;
+    const validation = validateCommunityLyrics(body.lyrics);
+    const safeMetadata = value => value.length > 0 && value.length <= 200 &&
+      !/[<>\u0000-\u001F\u007F]/.test(value) && !/https?:\/\/|\bwww\./i.test(value);
+    if (!safeMetadata(track) || !safeMetadata(artist) || (album && !safeMetadata(album)) ||
+        (trackId && !/^[a-zA-Z0-9_-]{1,80}$/.test(trackId)) || !validation.valid) {
+      return send(res, 400, {
+        error: "invalid_submission",
+        message: !validation.valid ? validation.message : "The song information is invalid. Refresh the song and try again."
+      }, { "cache-control": "no-store" });
     }
+    const lyrics = validation.lyrics;
     let db;
     try {
       db = database();
-      if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." });
+      if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." }, { "cache-control": "no-store" });
       await ensureSchema(db);
       await db.execute(`CREATE TABLE IF NOT EXISTS community_lyrics (
         id TEXT PRIMARY KEY,
@@ -144,10 +153,10 @@ export default async function handler(req, res) {
             source = 'Adi Lyrics', created_at = datetime('now')`,
         args: [id, trackId || null, track, artist, album || null, duration, lyrics]
       });
-      return send(res, 201, { ok: true, source: "Adi Lyrics", message: "Lyrics submitted successfully." });
+      return send(res, 201, { ok: true, source: "Adi Lyrics", message: "Lyrics submitted successfully." }, { "cache-control": "no-store" });
     } catch (error) {
       console.error("Community lyrics submission failed:", error?.message || "unknown error");
-      return send(res, 500, { error: "submission_failed", message: "Could not save these lyrics. Please try again." });
+      return send(res, 500, { error: "submission_failed", message: "Could not save these lyrics. Please try again." }, { "cache-control": "no-store" });
     }
   }
   const isLyrics = ["/api/lyrics", "/lyrics", "/api/search", "/search"].includes(url.pathname);
