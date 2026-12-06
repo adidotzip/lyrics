@@ -973,12 +973,19 @@ function normalizeItunesCatalogItem(item) {
   };
 }
 const ITUNES_ENTITIES = {
-  song: "song",
+  song: "musicTrack",
   album: "album",
   artist: "musicArtist",
   musicVideo: "musicVideo"
 };
+const ITUNES_SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const itunesSearchCache = new Map();
+
 async function searchItunesCatalog(term, type = "all", country = "US", limit = 25) {
+  const cacheKey = [country, type, term.toLowerCase(), limit].join(":");
+  const cached = itunesSearchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.payload;
+
   const params = new URLSearchParams({
     term, country, media: "music",
     limit: String(Math.max(1, Math.min(50, limit)))
@@ -1049,13 +1056,19 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
       }
       return item;
     }).filter(Boolean);
-  return { resultCount: results.length, results };
+  const payload = { resultCount: results.length, results };
+  itunesSearchCache.set(cacheKey, { expiresAt: Date.now() + ITUNES_SEARCH_CACHE_TTL_MS, payload });
+  if (itunesSearchCache.size > 500) {
+    const oldestKey = itunesSearchCache.keys().next().value;
+    if (oldestKey) itunesSearchCache.delete(oldestKey);
+  }
+  return payload;
 }
 async function lookupItunesCatalog(id, entity = "", country = "US", limit = 50) {
   const params = new URLSearchParams({ id: String(id), country, limit: String(Math.max(1, Math.min(200, limit))) });
   if (entity) {
     const mapped = ITUNES_ENTITIES[entity] || entity;
-    if (!["song", "album", "musicArtist", "musicVideo"].includes(mapped)) throw new Error("invalid_music_entity");
+    if (!["musicTrack", "song", "album", "musicArtist", "musicVideo"].includes(mapped)) throw new Error("invalid_music_entity");
     params.set("entity", mapped);
   }
   const data = await request(`https://itunes.apple.com/lookup?${params}`);
