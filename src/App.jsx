@@ -18,6 +18,7 @@ import {
   normalizeSong, readLyricsPayload, searchMusic, splitLrc, submitCommunityLyrics
 } from "@/lib/api";
 import { dedupeRecentSongs } from "@/lib/recent";
+import { validateCommunityLyrics } from "@/lib/community-lyrics.js";
 
 const RECENT_KEY = "adi-lyrics-recent-v1";
 const smoothTransition = { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] };
@@ -863,11 +864,12 @@ function App() {
   const submitLyrics = useCallback(async event => {
     event.preventDefault();
     if (!selectedSong || contributionBusy) return;
-    const lyricsText = contributionLyrics.trim();
-    if (lyricsText.length < 10 || lyricsText.length > 30000) {
-      setContributionMessage("Lyrics must be between 10 and 30,000 characters.");
+    const validation = validateCommunityLyrics(contributionLyrics);
+    if (!validation.valid) {
+      setContributionMessage(validation.message);
       return;
     }
+    const lyricsText = validation.lyrics;
     const button = event.nativeEvent?.submitter || event.currentTarget.querySelector('[type="submit"]');
     setContributionBusy(true);
     setContributionMessage("");
@@ -1273,26 +1275,46 @@ function App() {
                       <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
                         <GlassDialogTrigger size="sm">Submit lyrics</GlassDialogTrigger>
                         <GlassDialogContent className="community-lyrics-dialog">
-                          <GlassDialogTitle>Contribute lyrics</GlassDialogTitle>
-                          <GlassDialogDescription>
-                            Add the lyrics for {selectedSong.trackName} by {selectedSong.artistName}. They’ll be saved to Adi Lyrics.
-                          </GlassDialogDescription>
+                          <div className="community-lyrics-heading">
+                            <div className="community-lyrics-icon"><AppIcon name="lyrics" size={21} /></div>
+                            <div>
+                              <p className="community-lyrics-eyebrow">COMMUNITY CONTRIBUTION</p>
+                              <GlassDialogTitle>Contribute lyrics</GlassDialogTitle>
+                            </div>
+                          </div>
+                          <GlassDialogDescription>Add the missing lyrics to the Adi Lyrics library.</GlassDialogDescription>
+                          <div className="community-lyrics-track">
+                            <Artwork song={selectedSong} size={120} />
+                            <div>
+                              <strong>{selectedSong.trackName}</strong>
+                              <span>{selectedSong.artistName}</span>
+                              {selectedSong.collectionName && <small>{selectedSong.collectionName}</small>}
+                            </div>
+                          </div>
                           <form onSubmit={submitLyrics} className="community-lyrics-form">
-                            <label htmlFor="community-lyrics">Lyrics</label>
+                            <div className="community-lyrics-field-heading">
+                              <label htmlFor="community-lyrics">Lyrics</label>
+                              <span>Plain text or valid LRC</span>
+                            </div>
                             <textarea
                               id="community-lyrics"
                               value={contributionLyrics}
-                              onChange={event => setContributionLyrics(event.target.value)}
-                              placeholder="Paste the song lyrics here…"
+                              onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
+                              placeholder={"Paste lyrics here…\n\n[Verse 1]\nYour lyrics go here"}
                               rows={9}
                               maxLength={30000}
+                              aria-invalid={Boolean(contributionLyrics.trim() && !validateCommunityLyrics(contributionLyrics).valid)}
                               required
                             />
-                            <div className="community-lyrics-meta">{contributionLyrics.length.toLocaleString()} / 30,000</div>
+                            <div className="community-lyrics-meta">
+                              <span>{contributionLyrics.length.toLocaleString()} / 30,000</span>
+                              <span>No links, HTML, or code</span>
+                            </div>
+                            {contributionLyrics.trim() && !validateCommunityLyrics(contributionLyrics).valid && <p className="community-lyrics-validation" role="alert">{validateCommunityLyrics(contributionLyrics).message}</p>}
                             {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
                             <GlassDialogFooter>
                               <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
-                              <button className="community-lyrics-submit" type="submit" disabled={contributionBusy || contributionLyrics.trim().length < 10}>
+                              <button className="community-lyrics-submit" type="submit" disabled={contributionBusy || !validateCommunityLyrics(contributionLyrics).valid}>
                                 {contributionBusy ? "Saving…" : "Submit lyrics"}
                               </button>
                             </GlassDialogFooter>
