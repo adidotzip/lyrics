@@ -1079,7 +1079,7 @@ function App() {
                   onSearch={(term, type) => runSearch(term, type, true)}
                   onBrowseAlbum={browseAlbum}
                   onBrowseArtist={browseArtist}
-                onBrowseMusicBrainzArtist={openMusicBrainzArtist}
+                  onBrowseMusicBrainzArtist={openMusicBrainzArtist}
                 />
               </div>
 
@@ -1132,6 +1132,7 @@ function App() {
                 onSearch={(term, type) => runSearch(term, type, true)}
                 onBrowseAlbum={browseAlbum}
                 onBrowseArtist={browseArtist}
+                onBrowseMusicBrainzArtist={openMusicBrainzArtist}
               />
               {searchError && (
                 <div className="state-panel state-error">
