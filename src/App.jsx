@@ -885,10 +885,10 @@ function App() {
           track: selectedSong.trackName,
           artist: selectedSong.artistName,
           album: selectedSong.collectionName,
-          plainLyrics: lyricsText,
-          syncedLyrics: null,
+          plainLyrics: validation.plainLyrics,
+          syncedLyrics: validation.syncedLyrics,
           ttml: null,
-          syncLevel: "none",
+          syncLevel: validation.isLrc ? "line" : "none",
           provider: "adi-lyrics"
         });
         setLyricsSource("adi-lyrics");
@@ -907,10 +907,10 @@ function App() {
           track: selectedSong.trackName,
           artist: selectedSong.artistName,
           album: selectedSong.collectionName,
-          plainLyrics: lyricsText,
-          syncedLyrics: null,
+          plainLyrics: validation.plainLyrics,
+          syncedLyrics: validation.syncedLyrics,
           ttml: null,
-          syncLevel: "none",
+          syncLevel: validation.isLrc ? "line" : "none",
           provider: "adi-lyrics"
         });
         setLyricsSource("adi-lyrics");
