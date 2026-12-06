@@ -292,3 +292,64 @@ test("iTunes song search matches combined track and artist queries", async () =>
     assert.equal(payload.results[0].track, "Blinding Lights");
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("Apple metadata parses text/javascript responses and retries by exact track title", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    calls.push(target.searchParams.get("term"));
+    const results = calls.length === 1
+      ? [
+          { wrapperType: "track", kind: "song", trackId: 1, trackName: "Blinding Lights (Remix)", artistName: "The Weeknd" },
+          { wrapperType: "track", kind: "song", trackId: 2, trackName: "Blinding Lights (Chromatics Remix)", artistName: "The Weeknd" }
+        ]
+      : [{ wrapperType: "track", kind: "song", trackId: 3, trackName: "Blinding Lights", artistName: "The Weeknd" }];
+    return new Response("\n  " + JSON.stringify({ results }) + "\n", {
+      status: 200,
+      headers: { "content-type": "text/javascript; charset=utf-8" }
+    });
+  };
+  const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+  try {
+    await handler({ method: "GET", url: "/api/metadata?track=Blinding%20Lights&artist=The%20Weeknd" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.equal(payload.found, true);
+    assert.equal(payload.metadata.track, "Blinding Lights");
+    assert.equal(payload.metadata.trackId, 3);
+    assert.deepEqual(calls, ["Blinding Lights The Weeknd", "Blinding Lights"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Apple song and album lookup routes accept their mapped entities", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    assert.equal(target.hostname, "itunes.apple.com");
+    assert.equal(target.pathname, "/lookup");
+    calls.push(target.searchParams.get("entity"));
+    return new Response("\n " + JSON.stringify({ results: [] }), {
+      status: 200,
+      headers: { "content-type": "text/javascript" }
+    });
+  };
+  const invoke = async path => {
+    const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+    await handler({ method: "GET", url: path }, response);
+    assert.equal(response.statusCode, 200);
+    assert.equal(JSON.parse(response.body).resultCount, 0);
+  };
+  try {
+    await invoke("/api/music/song?id=123");
+    await invoke("/api/music/album?id=456");
+    await invoke("/api/music/lookup?id=789&entity=album");
+    assert.deepEqual(calls, ["song", "song", "album"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
