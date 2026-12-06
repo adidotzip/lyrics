@@ -16,7 +16,7 @@ test("direct provider registry exposes additional independent sources", async ()
     await handler({ method: "GET", url: "/api/health" }, response);
     const payload = JSON.parse(response.body);
     for (const id of ["netease", "qqmusic", "kuwo", "migu", "musixmatch", "youtube-music", "apple-music", "lyricsovh"]) {
-      assert.ok(payload.providers.includes(id), \`missing provider: \${id}\`);
+      assert.ok(payload.providers.includes(id), `missing provider: ${id}`);
     }
   } finally { globalThis.fetch = originalFetch; }
 });
@@ -33,7 +33,7 @@ test("QQ Music lyrics are fetched directly and normalized", async () => {
       }] } } }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (target.hostname === "c.y.qq.com" && target.pathname.includes("fcg_query_lyric_new")) {
-      return new Response(\`MusicJsonCallback(\${JSON.stringify({ code: 0, lyric: encoded })});\`, { status: 200 });
+      return new Response(`MusicJsonCallback(${JSON.stringify({ code: 0, lyric: encoded })});`, { status: 200 });
     }
     if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
     throw new Error("Unexpected request: " + target.href);
