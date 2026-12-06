@@ -177,3 +177,81 @@ test("provider health list no longer advertises proxied VGJR sources", async () 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("QQ Music returns synced LRC lyrics when timestamps are available", async () => {
+  const originalFetch = globalThis.fetch;
+  const lrc = "[ti:QQ Synced]\\n[ar:QQ Artist]\\n[00:01.20]First synced line\\n[00:02.40]Second synced line";
+  const encoded = Buffer.from(lrc, "utf8").toString("base64");
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    if (target.hostname === "c.y.qq.com" && target.pathname.includes("smartbox_new")) {
+      return new Response(JSON.stringify({ data: { song: { itemlist: [{
+        songname: "QQ Synced", singer: [{ name: "QQ Artist" }], albumname: "QQ Album", interval: 180, songmid: "qq-synced-id"
+      }] } } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "c.y.qq.com" && target.pathname.includes("fcg_query_lyric_new")) {
+      return new Response(\`MusicJsonCallback(\${JSON.stringify({ code: 0, lyric: encoded })});\`, { status: 200 });
+    }
+    if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    throw new Error("Unexpected request: " + target.href);
+  };
+  const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=QQ%20Synced&artist=QQ%20Artist&provider=qqmusic&prefer=line" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.equal(payload.found, true);
+    assert.equal(payload.lyrics.provider, "qqmusic");
+    assert.match(payload.lyrics.syncedLyrics, /\[00:01.20\]First synced line/);
+    assert.equal(payload.lyrics.plainLyrics, "First synced line\\nSecond synced line");
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Deezer returns synced lyrics directly with a server-side ARL cookie", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalArl = process.env.DEEZER_ARL;
+  process.env.DEEZER_ARL = "test-arl-cookie";
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = new URL(url);
+    calls.push({ url: target, options });
+    if (target.hostname === "api.deezer.com" && target.pathname === "/search") {
+      return new Response(JSON.stringify({ data: [{
+        id: 987, title: "Deezer Direct", duration: 180, artist: { name: "Deezer Artist" }, album: { title: "Deezer Album" }
+      }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "www.deezer.com" && target.pathname === "/ajax/gw-light.php" &&
+        target.searchParams.get("method") === "deezer.getUserData") {
+      assert.equal(options.headers.cookie, "arl=test-arl-cookie");
+      return new Response(JSON.stringify({ results: { checkForm: "deezer-csrf-token" } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "www.deezer.com" && target.pathname === "/ajax/gw-light.php" &&
+        target.searchParams.get("method") === "song.getLyrics") {
+      assert.equal(options.method, "POST");
+      return new Response(JSON.stringify({ results: {
+        LYRICS_SYNC_JSON: [
+          { lrc_timestamp: "[00:01.00]", line: "First Deezer line" },
+          { lrc_timestamp: "[00:02.00]", line: "Second Deezer line" }
+        ],
+        LYRICS_TEXT: "First Deezer line\\nSecond Deezer line"
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    throw new Error("Unexpected request: " + target.href);
+  };
+  const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=Deezer%20Direct&artist=Deezer%20Artist&provider=deezer&prefer=line" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.equal(payload.found, true);
+    assert.equal(payload.lyrics.provider, "deezer");
+    assert.match(payload.lyrics.syncedLyrics, /\[00:01.00\]First Deezer line/);
+    assert.ok(calls.some(call => call.url.hostname === "api.deezer.com"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalArl === undefined) delete process.env.DEEZER_ARL;
+    else process.env.DEEZER_ARL = originalArl;
+  }
+});
