@@ -2,7 +2,7 @@ import { createClient } from "@libsql/client";
 import { createHmac } from "node:crypto";
 import { createAdditionalProviders } from "./direct-providers.js";
 
-const VERSION = "0.3.4";
+const VERSION = "0.3.5";
 const TIMEOUT_MS = 7000;
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
@@ -918,9 +918,21 @@ function metadataMatchScore(item, input) {
 async function lookupItunesMetadata(input, country = "US") {
   const term = [input.track, input.artist, input.album].filter(Boolean).join(" ") || input.query;
   if (!term) return null;
-  const params = new URLSearchParams({ term, country, media: "music", entity: "song", limit: "10" });
-  const data = await request(`https://itunes.apple.com/search?${params}`);
-  const results = Array.isArray(data?.results) ? data.results : [];
+  const search = async searchTerm => {
+    const params = new URLSearchParams({
+      term: searchTerm, country, media: "music", entity: "song", limit: "25"
+    });
+    const data = await request(`https://itunes.apple.com/search?${params}`);
+    return Array.isArray(data?.results) ? data.results : [];
+  };
+  let results = await search(term);
+  const wantedTitle = normalizedKey(input.track || "");
+  const hasExactTitle = wantedTitle && results.some(item =>
+    normalizedKey(item?.trackName || item?.trackCensoredName || "") === wantedTitle
+  );
+  if (input.track && !hasExactTitle) {
+    results = [...results, ...await search(input.track)];
+  }
   const ranked = results
     .filter(item => item?.kind === "song" || item?.wrapperType === "track")
     .map(item => ({ item, score: metadataMatchScore(item, input) }))
@@ -974,6 +986,12 @@ function normalizeItunesCatalogItem(item) {
 }
 const ITUNES_ENTITIES = {
   song: "musicTrack",
+  album: "album",
+  artist: "musicArtist",
+  musicVideo: "musicVideo"
+};
+const LOOKUP_ENTITIES = {
+  song: "song",
   album: "album",
   artist: "musicArtist",
   musicVideo: "musicVideo"
@@ -1057,7 +1075,7 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
 async function lookupItunesCatalog(id, entity = "", country = "US", limit = 50) {
   const params = new URLSearchParams({ id: String(id), country, limit: String(Math.max(1, Math.min(200, limit))) });
   if (entity) {
-    const mapped = ITUNES_ENTITIES[entity] || entity;
+    const mapped = LOOKUP_ENTITIES[entity] || entity;
     if (!["song", "album", "musicArtist", "musicVideo"].includes(mapped)) throw new Error("invalid_music_entity");
     params.set("entity", mapped);
   }
