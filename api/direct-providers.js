@@ -177,7 +177,6 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
     },
     {
       id: "lyricsovh",
-      fallbackOnly: true,
       async search(input) {
         const artist = input.artist;
         const title = input.track || input.query;
