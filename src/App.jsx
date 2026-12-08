@@ -14,8 +14,10 @@ import {
 } from "@/components/liquid-glass/glass-dropdown-menu";
 import { GlassSearch } from "@/components/liquid-glass/glass-search";
 import {
-  artworkUrl, getAlbumTracks, getArtistAlbums, getLyrics, getTopSongs,
-  normalizeSong, readLyricsPayload, searchMusic, splitLrc, submitCommunityLyrics
+  artworkUrl, cacheDynamicArtwork, cacheSongArtworks, discordSignInUrl, getAlbumTracks, getArtistAlbums,
+  getCachedDynamicArtwork, getCachedSongArtwork, getDiscordSession, getDynamicArtwork, getLyrics,
+  getSongMetadata, getTopSongs, normalizeSong, readLyricsPayload, searchMusic, signOutDiscord, splitLrc,
+  songFromPath, songPath, submitCommunityLyrics
 } from "@/lib/api";
 import { dedupeRecentSongs } from "@/lib/recent";
 import { validateCommunityLyrics } from "@/lib/community-lyrics.js";
@@ -115,14 +117,12 @@ const lyricsSourceLabels = {
   "lrc-red": "LRCRED",
   lrcmux: "LRCMUX"
 };
-const pinnedLyricsSources = ["lrclib", "lrc-red", "lrcmux"];
-
 function lyricsSourceLabel(source) {
   return lyricsSourceLabels[source] || source.replace(/[-_]/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
 }
 
 function LyricsSourcePicker({ sources, selectedSource, onSelect }) {
-  const visibleSources = [...new Set([...pinnedLyricsSources, ...sources])];
+  const visibleSources = [...new Set(sources.filter(source => typeof source === "string" && source))];
   return (
     <GlassDropdownMenu>
       <GlassDropdownMenuTrigger className="lyrics-source-trigger" aria-label="Choose lyrics source">
@@ -152,6 +152,81 @@ function Artwork({ song, className = "", size = 600 }) {
   return source
     ? <img className={"artwork " + className} src={source} alt={(song?.trackName || song?.track || "Song") + " artwork"} loading="lazy" />
     : <div className={"artwork artwork-placeholder " + className} role="img" aria-label="Artwork unavailable"><AppIcon name="music_note" size={25} /></div>;
+}
+
+function DynamicArtworkVideo({ url, onPlaying }) {
+  const videoRef = useRef(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !url) return;
+    let active = true;
+    let hls;
+    const handlePlaying = () => onPlaying(true);
+    const play = () => {
+      video.play().catch(error => {
+        if (!["NotAllowedError", "AbortError"].includes(error.name)) {
+          console.warn("Dynamic artwork could not start:", error.message);
+        }
+      });
+    };
+    const playNative = () => {
+      if (!video.canPlayType("application/vnd.apple.mpegurl")) return false;
+      video.src = url;
+      video.addEventListener("loadedmetadata", play, { once: true });
+      return true;
+    };
+    video.addEventListener("playing", handlePlaying);
+    import("hls.js").then(({ default: Hls }) => {
+      if (!active) return;
+      if (Hls.isSupported()) {
+        hls = new Hls({ capLevelToPlayerSize: true, autoStartLoad: true });
+        hls.on(Hls.Events.MANIFEST_PARSED, play);
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (data.fatal) console.warn("Dynamic artwork playback failed:", data.details);
+        });
+        hls.loadSource(url);
+        hls.attachMedia(video);
+      } else if (!playNative()) {
+        console.warn("Dynamic artwork playback is not supported in this browser.");
+      }
+    }).catch(error => {
+      if (!active) return;
+      if (!playNative()) console.warn("Dynamic artwork player failed to load:", error.message);
+    });
+
+    return () => {
+      active = false;
+      video.removeEventListener("playing", handlePlaying);
+      hls?.destroy();
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    };
+  }, [onPlaying, url]);
+
+  return <video ref={videoRef} className="artwork-dynamic-video" aria-hidden="true" muted playsInline autoPlay loop preload="none" />;
+}
+
+function DynamicArtwork({ song, className = "", size = 600, animatedUrl = "" }) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const source = artworkUrl(song?.artworkUrl100 || song?.artworkUrl, size);
+
+  useEffect(() => setIsPlaying(false), [animatedUrl]);
+  if (!animatedUrl) return <Artwork song={song} className={className} size={size} />;
+
+  return (
+    <div
+      className={`artwork artwork-dynamic ${isPlaying ? "is-animated" : ""} ${className}`}
+      role="img"
+      aria-label={(song?.trackName || "Song") + " animated artwork"}
+    >
+      {source
+        ? <img className="artwork-dynamic-static" src={source} alt="" loading="lazy" />
+        : <AppIcon name="music_note" size={25} />}
+      <DynamicArtworkVideo url={animatedUrl} onPlaying={setIsPlaying} />
+    </div>
+  );
 }
 
 function AppLoader() {
@@ -333,6 +408,16 @@ function createLineSyncedTtml(lines, duration) {
   return `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${paragraphs}</div></body></tt>`;
 }
 
+function createPlainTtml(lyrics) {
+  const paragraphs = lyrics.split(/\r?\n/).map(line => {
+    const text = line
+      ? line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      : "&#160;";
+    return `<p>${text}</p>`;
+  }).join("");
+  return `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${paragraphs}</div></body></tt>`;
+}
+
 function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, playbackHost, updateInterval }) {
   const lyricsElement = useRef(null);
   const scrubberFillRef = useRef(null);
@@ -355,7 +440,8 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
   const reportedDuration = Number(lyrics?.duration) > 0 ? Number(lyrics.duration) * 1000 : 0;
   const duration = song.trackTimeMillis || reportedDuration || (lastLineTime ? lastLineTime + 8000 : 180000);
   const lineSyncedTtml = useMemo(() => createLineSyncedTtml(lines, duration), [lines, duration]);
-  const activeTtml = mode === "timed" ? lyrics?.ttml : mode === "line" ? lineSyncedTtml : null;
+  const plainTtml = useMemo(() => plainLyrics ? createPlainTtml(plainLyrics) : "", [plainLyrics]);
+  const activeTtml = mode === "timed" ? lyrics?.ttml : mode === "line" ? lineSyncedTtml : mode === "plain" ? plainTtml : null;
   const updateScrubber = useCallback(value => {
     const progress = duration > 0 ? Math.max(0, Math.min(100, (value / duration) * 100)) : 0;
     if (scrubberFillRef.current) scrubberFillRef.current.style.transform = `scaleX(${progress / 100})`;
@@ -371,6 +457,14 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
   useEffect(() => {
     if (!modes.some(option => option.value === mode)) setMode(initialMode);
   }, [initialMode, mode, modes]);
+
+  useEffect(() => {
+    if (!hasTimedLyrics) return;
+    playheadRef.current = 0;
+    setCurrentTime(0);
+    setIsPlaying(true);
+    if (lyricsElement.current) lyricsElement.current.currentTime = 0;
+  }, [hasTimedLyrics, lyrics?.syncedLyrics, lyrics?.ttml]);
 
   useEffect(() => {
     if (!activeTtml) return;
@@ -402,7 +496,7 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
   }, [activeTtml]);
 
   useEffect(() => {
-    if (!lyricsElement.current || !activeTtml || mode === "plain") return;
+    if (!lyricsElement.current || !activeTtml) return;
     const element = lyricsElement.current;
     element.ttml = activeTtml;
     element.currentTime = playheadRef.current;
@@ -458,8 +552,23 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
 
   return (
     <>
-      {playbackHost && hasTimedLyrics && createPortal(
+      {playbackHost && hasTimedLyrics && mode !== "plain" && createPortal(
         <div className="lyrics-playback" role="group" aria-label="Lyrics playback controls">
+          <GlassButton
+            className="lyrics-playback-toggle"
+            size="sm"
+            type="button"
+            pull={false}
+            aria-label={isPlaying ? "Pause lyrics" : "Play lyrics"}
+            aria-pressed={isPlaying}
+            title={isPlaying ? "Pause lyrics" : "Play lyrics"}
+            icon={<AppIcon name={isPlaying ? "pause" : "play_arrow"} size={16} />}
+            iconPosition="start"
+            onClick={() => {
+              if (!isPlaying && playheadRef.current >= duration) seek(0);
+              setIsPlaying(previous => !previous);
+            }}
+          />
           <time
             className="lyrics-time"
             dateTime={`PT${Math.floor(currentTime / 1000)}S`}
@@ -502,13 +611,13 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
         </div>
       </div>
 
+      {lyrics?.contributorName && (
+        <p className="lyrics-contributor-credit">Community lyrics by <strong>{lyrics.contributorName}</strong></p>
+      )}
+
       {activeTtml ? (
         <div className="am-lyrics-wrap">
           <am-lyrics ref={lyricsElement} song-title={song.trackName} song-artist={song.artistName} font-family="'Allo', system-ui, sans-serif" highlight-color="#fff" line-motion="uniform" no-blur autoscroll interpolate />
-        </div>
-      ) : mode === "plain" && plainLyrics ? (
-        <div className="fallback-lyrics plain-lyrics">
-          {plainLyrics.split(/\r?\n/).map((line, index) => <p key={index}>{line || "\u00a0"}</p>)}
         </div>
       ) : (
         <div className="lyrics-empty">
@@ -666,6 +775,7 @@ function App() {
   const [topError, setTopError] = useState("");
   const [recent, setRecent] = useState(readRecent);
   const [selectedSong, setSelectedSong] = useState(null);
+  const [dynamicArtworkUrl, setDynamicArtworkUrl] = useState("");
   const [playbackControlHost, setPlaybackControlHost] = useState(null);
   const [lyrics, setLyrics] = useState(null);
   const [lyricsSources, setLyricsSources] = useState([]);
@@ -676,6 +786,9 @@ function App() {
   const [contributionLyrics, setContributionLyrics] = useState("");
   const [contributionBusy, setContributionBusy] = useState(false);
   const [contributionMessage, setContributionMessage] = useState("");
+  const [contributorName, setContributorName] = useState("");
+  const [discordAuth, setDiscordAuth] = useState({ loading: true, configured: false, user: null });
+  const [discordAuthMessage, setDiscordAuthMessage] = useState("");
   const contributionValidation = useMemo(() => validateCommunityLyrics(contributionLyrics), [contributionLyrics]);
   const [page, setPage] = useState("home");
   const [navHidden, setNavHidden] = useState(false);
@@ -687,6 +800,7 @@ function App() {
   const searchAbort = useRef(null);
   const searchRetryRef = useRef(null);
   const lyricsAbort = useRef(null);
+  const songMetadataAbort = useRef(null);
 
   const cancelNavHide = useCallback(() => {
     window.clearTimeout(navHideTimer.current);
@@ -711,6 +825,51 @@ function App() {
   useEffect(() => {
     pageRef.current = page;
   }, [page]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getDiscordSession(controller.signal)
+      .then(result => {
+        setDiscordAuth({
+          loading: false,
+          configured: Boolean(result.configured),
+          user: result.authenticated && result.user ? result.user : null
+        });
+        if (result.authenticated && result.user?.displayName) {
+          setContributorName(previous => previous.trim() || result.user.displayName);
+        }
+      })
+      .catch(error => {
+        if (error.name !== "AbortError") {
+          setDiscordAuth({ loading: false, configured: false, user: null });
+          setDiscordAuthMessage("Discord sign-in is unavailable in this deployment. You can still submit anonymously.");
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    setDynamicArtworkUrl("");
+    if (!selectedSong?.collectionName) return;
+    const cached = getCachedDynamicArtwork(selectedSong);
+    if (cached?.checked) {
+      setDynamicArtworkUrl(cached.url);
+      return;
+    }
+    const controller = new AbortController();
+    getDynamicArtwork(selectedSong, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return;
+        cacheDynamicArtwork(selectedSong, result);
+        setDynamicArtworkUrl(result?.url || "");
+      })
+      .catch(error => {
+        if (error.name !== "AbortError" && !controller.signal.aborted) {
+          console.warn("Dynamic artwork lookup failed:", error.message);
+        }
+      });
+    return () => controller.abort();
+  }, [selectedSong]);
 
   useEffect(() => {
     scheduleNavHide();
@@ -746,7 +905,11 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     getTopSongs(controller.signal)
-      .then(data => setTopSongs(Array.isArray(data?.results) ? data.results : []))
+      .then(data => {
+        const songs = Array.isArray(data?.results) ? data.results : [];
+        cacheSongArtworks(songs);
+        setTopSongs(songs);
+      })
       .catch(error => { if (error.name !== "AbortError") setTopError(error.message || "Could not load popular songs."); })
       .finally(() => { if (!controller.signal.aborted) setTopLoading(false); });
     return () => controller.abort();
@@ -780,7 +943,13 @@ function App() {
     try {
       const data = await searchMusic(value, controller.signal, safeType);
       if (!Array.isArray(data?.results)) throw new Error("The music catalogue returned an unexpected response.");
-      setResults(safeType === "song" ? data.results.map(normalizeSong).filter(Boolean) : data.results);
+      if (safeType === "song") {
+        const songs = data.results.map(normalizeSong).filter(Boolean);
+        cacheSongArtworks(songs);
+        setResults(songs);
+      } else {
+        setResults(data.results);
+      }
     } catch (error) {
       if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(getSearchErrorMessage(error, "Search failed. Please try again."));
     } finally {
@@ -854,7 +1023,9 @@ function App() {
     try {
       const data = await getAlbumTracks(id, controller.signal);
       const songs = (Array.isArray(data?.results) ? data.results : []).filter(item => item?.trackId || item?.trackName || item?.track);
-      setResults(songs.map(normalizeSong).filter(Boolean));
+      const normalizedSongs = songs.map(normalizeSong).filter(Boolean);
+      cacheSongArtworks(normalizedSongs, album);
+      setResults(normalizedSongs);
     } catch (error) {
       if (error.name !== "AbortError" && !controller.signal.aborted) setSearchError(getSearchErrorMessage(error, "Could not load this album’s tracks."));
     } finally {
@@ -865,6 +1036,11 @@ function App() {
   const submitLyrics = useCallback(async event => {
     event.preventDefault();
     if (!selectedSong || contributionBusy) return;
+    const displayName = discordAuth.user ? contributorName.trim() : "";
+    if (displayName.length > 60) {
+      setContributionMessage("Contributor names must be 60 characters or fewer.");
+      return;
+    }
     const validation = validateCommunityLyrics(contributionLyrics);
     if (!validation.valid) {
       setContributionMessage(validation.message);
@@ -874,51 +1050,37 @@ function App() {
     const button = event.nativeEvent?.submitter || event.currentTarget.querySelector('[type="submit"]');
     setContributionBusy(true);
     setContributionMessage("");
-    const work = submitCommunityLyrics(selectedSong, lyricsText);
+    const work = submitCommunityLyrics(selectedSong, lyricsText, displayName);
+    const applySubmission = () => {
+      setLyrics({
+        track: selectedSong.trackName,
+        artist: selectedSong.artistName,
+        album: selectedSong.collectionName,
+        plainLyrics: validation.plainLyrics,
+        syncedLyrics: validation.syncedLyrics,
+        ttml: validation.ttml || null,
+        syncLevel: validation.syncLevel || (validation.isLrc ? "line" : "none"),
+        duration: validation.duration || null,
+        contributorName: displayName,
+        provider: "adi-lyrics"
+      });
+      setLyricsSource("adi-lyrics");
+      setLyricsSources(previous => previous.includes("adi-lyrics") ? previous : [...previous, "adi-lyrics"]);
+      setLyricsError("");
+      setContributionLyrics("");
+      setContributeOpen(false);
+      setContributionMessage("Lyrics saved to Adi Lyrics.");
+    };
     const played = button && sweepPage({
       ...sweepFrom(button, "center"),
       colors: ["#153c34", "#25866c", "#83d9b1", "#e1fff0"],
       work,
-      change: () => {
-        flushSync(() => {
-          setLyrics({
-          track: selectedSong.trackName,
-          artist: selectedSong.artistName,
-          album: selectedSong.collectionName,
-          plainLyrics: validation.plainLyrics,
-          syncedLyrics: validation.syncedLyrics,
-          ttml: null,
-          syncLevel: validation.isLrc ? "line" : "none",
-          provider: "adi-lyrics"
-        });
-        setLyricsSource("adi-lyrics");
-        setLyricsSources(previous => previous.includes("adi-lyrics") ? previous : [...previous, "adi-lyrics"]);
-        setLyricsError("");
-        setContributionLyrics("");
-        setContributeOpen(false);
-          setContributionMessage("Lyrics saved to Adi Lyrics.");
-        });
-      }
+      change: () => flushSync(applySubmission)
     });
     try {
       if (!played) {
         await work;
-        setLyrics({
-          track: selectedSong.trackName,
-          artist: selectedSong.artistName,
-          album: selectedSong.collectionName,
-          plainLyrics: validation.plainLyrics,
-          syncedLyrics: validation.syncedLyrics,
-          ttml: null,
-          syncLevel: validation.isLrc ? "line" : "none",
-          provider: "adi-lyrics"
-        });
-        setLyricsSource("adi-lyrics");
-        setLyricsSources(previous => previous.includes("adi-lyrics") ? previous : [...previous, "adi-lyrics"]);
-        setLyricsError("");
-        setContributionLyrics("");
-        setContributeOpen(false);
-        setContributionMessage("Lyrics saved to Adi Lyrics.");
+        applySubmission();
       } else {
         await work;
       }
@@ -927,7 +1089,23 @@ function App() {
     } finally {
       setContributionBusy(false);
     }
-  }, [contributionBusy, contributionLyrics, selectedSong]);
+  }, [contributionBusy, contributionLyrics, contributorName, discordAuth.user, selectedSong]);
+
+  const beginDiscordSignIn = () => {
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.location.assign(discordSignInUrl(returnTo));
+  };
+
+  const handleDiscordSignOut = async () => {
+    try {
+      await signOutDiscord();
+      setDiscordAuth(previous => ({ ...previous, user: null }));
+      setContributorName("");
+      setDiscordAuthMessage("");
+    } catch (error) {
+      setDiscordAuthMessage(error.message || "Could not sign out.");
+    }
+  };
 
   const loadLyrics = useCallback(async (song, provider = "", prefer = "word") => {
     const normalized = normalizeSong(song);
@@ -964,18 +1142,15 @@ function App() {
   const selectSong = useCallback((song, updateUrl = true) => {
     const normalized = normalizeSong(song);
     if (!normalized) return;
+    songMetadataAbort.current?.abort();
+    cacheSongArtworks([normalized]);
     if (pageRef.current !== "lyrics") setReturnPage(pageRef.current === "search" ? "search" : "home");
     setQuery("");
     setSelectedSong(normalized);
     setLyricsSources([]);
     setPage("lyrics");
     if (updateUrl) {
-      const params = new URLSearchParams({ track: normalized.trackName, artist: normalized.artistName });
-      if (normalized.trackId) params.set("id", String(normalized.trackId));
-      if (normalized.collectionName) params.set("album", normalized.collectionName);
-      if (normalized.artworkUrl100) params.set("artwork", normalized.artworkUrl100);
-      if (normalized.trackTimeMillis) params.set("duration", String(normalized.trackTimeMillis));
-      window.history.pushState({ page: "lyrics" }, "", "/?" + params.toString());
+      window.history.pushState({ page: "lyrics" }, "", songPath(normalized));
     }
     setRecent(previous => {
       const next = dedupeRecentSongs([normalized, ...previous]);
@@ -987,18 +1162,59 @@ function App() {
 
   useEffect(() => {
     const openFromLocation = () => {
+      songMetadataAbort.current?.abort();
       const params = new URLSearchParams(window.location.search);
-      const track = params.get("track");
-      const artist = params.get("artist");
+      const discordResult = params.get("discord");
+      if (discordResult) {
+        params.delete("discord");
+        const query = params.toString();
+        const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+        window.history.replaceState(window.history.state, "", nextUrl);
+        setContributeOpen(true);
+        setDiscordAuthMessage(
+          discordResult === "connected" ? "" :
+            discordResult === "denied" ? "Discord sign-in was cancelled." :
+              discordResult === "invalid_state" ? "Sign-in expired. Please try again." :
+                "Discord sign-in could not be completed. Please try again."
+        );
+        if (discordResult === "connected") setContributionMessage("");
+      }
+      const pathSong = songFromPath(window.location.pathname);
+      const track = pathSong?.trackName || params.get("track");
+      const artist = pathSong?.artistName || params.get("artist");
       if (track && artist) {
-        selectSong({
+        const routeSong = {
           trackName: track,
           artistName: artist,
           collectionName: params.get("album") || "",
           artworkUrl100: params.get("artwork") || "",
           trackId: params.get("id") || null,
           trackTimeMillis: Number(params.get("duration")) || null
-        }, false);
+        };
+        const cachedArtwork = pathSong ? getCachedSongArtwork(routeSong) : null;
+        const songToSelect = cachedArtwork ? { ...routeSong, ...cachedArtwork } : routeSong;
+        selectSong(songToSelect, false);
+        if (pathSong && !cachedArtwork) {
+          const controller = new AbortController();
+          songMetadataAbort.current = controller;
+          getSongMetadata(routeSong, controller.signal)
+            .then(result => {
+              const metadata = result?.found ? result.metadata : null;
+              if (!metadata) return;
+              const resolvedSong = normalizeSong({ ...routeSong, ...metadata });
+              cacheSongArtworks([resolvedSong]);
+              setSelectedSong(current => current &&
+                current.trackName === track &&
+                current.artistName === artist
+                ? resolvedSong
+                : current);
+            })
+            .catch(error => {
+              if (error.name !== "AbortError" && !controller.signal.aborted) {
+                console.warn("Song metadata lookup failed:", error.message);
+              }
+            });
+        }
       } else if (params.get("q")) {
         runSearch(params.get("q"), params.get("type") || "song", false);
       } else {
@@ -1018,6 +1234,7 @@ function App() {
   const goHome = () => {
     searchAbort.current?.abort();
     lyricsAbort.current?.abort();
+    songMetadataAbort.current?.abort();
     setPage("home");
     setSelectedSong(null);
     setLyrics(null);
@@ -1227,7 +1444,7 @@ function App() {
               <GlassButton size="sm" className="back-link lyrics-back" type="button" onClick={goBackToResults} icon={<AppIcon name="arrow_back" size={14} />} iconPosition="start">{returnPage === "search" ? "Back to results" : "Discover"}</GlassButton>
               <div className="lyrics-layout">
                 <aside className="song-aside">
-                  <div className="cover-shadow"><Artwork song={selectedSong} className="cover-art" size={800} /></div>
+                  <div className="cover-shadow"><DynamicArtwork song={selectedSong} className="cover-art" size={800} animatedUrl={prefersReducedMotion ? "" : dynamicArtworkUrl} /></div>
                   <div className="song-details">
                     <h1>{selectedSong.trackName}</h1>
                     <p className="song-artist-large">{selectedSong.artistName}</p>
@@ -1260,68 +1477,132 @@ function App() {
                       />
                     </div>
                   )}
-                  {!lyricsBusy && lyricsError && (
-                    <div className="state-panel state-error lyrics-error">
-                      <AppIcon name="album" size={26} />
-                      <h3>Lyrics unavailable</h3>
-                      <p>{lyricsError}</p>
-                      <button className="text-action" type="button" onClick={() => loadLyrics(selectedSong, lyricsSource)}>Try again <AppIcon name="arrow_outward" size={14} /></button>
-                    </div>
-                  )}
                   {!lyricsBusy && !lyrics && selectedSong && (
-                    <div className="lyrics-empty">
-                      <AppIcon name="album" size={30} />
-                      <h3>{lyricsError ? "No lyrics found" : "Lyrics aren’t available yet"}</h3>
-                      <p>Be the first to add lyrics for this song.</p>
-                      <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
-                        <GlassDialogTrigger size="sm">Submit lyrics</GlassDialogTrigger>
-                        <GlassDialogContent className="community-lyrics-dialog">
-                          <div className="community-lyrics-heading">
-                            <div className="community-lyrics-icon"><AppIcon name="lyrics" size={21} /></div>
-                            <div>
-                              <p className="community-lyrics-eyebrow">COMMUNITY CONTRIBUTION</p>
-                              <GlassDialogTitle>Contribute lyrics</GlassDialogTitle>
+                    <div className={`lyrics-empty${lyricsError ? " lyrics-empty-error" : ""}`} role={lyricsError ? "alert" : "status"}>
+                      <AppIcon name={lyricsError ? "error_outline" : "album"} size={30} />
+                      <h3>{lyricsError ? "Lyrics unavailable" : "Lyrics aren’t available yet"}</h3>
+                      <p>{lyricsError || "Be the first to add lyrics for this song."}</p>
+                      <div className="lyrics-empty-actions">
+                        {lyricsError && (
+                          <GlassButton size="sm" type="button" onClick={() => loadLyrics(selectedSong, lyricsSource)} icon={<AppIcon name="arrow_outward" size={14} />} iconPosition="end">
+                            Try again
+                          </GlassButton>
+                        )}
+                        <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
+                          <GlassDialogTrigger size="sm">Submit lyrics</GlassDialogTrigger>
+                          <GlassDialogContent className="community-lyrics-dialog">
+                            <div className="community-lyrics-dialog-scroll">
+                              <div className="community-lyrics-heading">
+                                <div className="community-lyrics-icon"><AppIcon name="lyrics" size={21} /></div>
+                                <div>
+                                  <GlassDialogTitle>Add lyrics</GlassDialogTitle>
+                                </div>
+                              </div>
+                              <div className="community-lyrics-track">
+                                <Artwork song={selectedSong} size={120} />
+                                <div>
+                                  <strong>{selectedSong.trackName}</strong>
+                                  <span>{selectedSong.artistName}</span>
+                                </div>
+                              </div>
+                              <form onSubmit={submitLyrics} className="community-lyrics-form">
+                                <div className="community-lyrics-contributor">
+                                  <div className="community-lyrics-contributor-info">
+                                    {discordAuth.user ? (
+                                      <>
+                                        <label className="community-lyrics-eyebrow" htmlFor="community-lyrics-name">CREDIT NAME</label>
+                                        <div className="community-lyrics-name-field">
+                                          <input
+                                            id="community-lyrics-name"
+                                            type="text"
+                                            value={contributorName}
+                                            onChange={event => {
+                                              setContributorName(event.target.value);
+                                              setContributionMessage("");
+                                            }}
+                                            placeholder={discordAuth.user.displayName}
+                                            maxLength={60}
+                                          />
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="community-lyrics-eyebrow">CONTRIBUTOR</span>
+                                        <p>{discordAuth.loading
+                                          ? "Checking your Discord sign-in…"
+                                          : discordAuthMessage || (discordAuth.configured
+                                            ? "Optional: sign in with Discord to add a verified credit."
+                                            : "Discord sign-in is unavailable. You can still submit anonymously.")}</p>
+                                      </>
+                                    )}
+                                  </div>
+                                  {discordAuth.user ? (
+                                    <div className="community-lyrics-account">
+                                      <span className="community-lyrics-verified">
+                                        <AppIcon name="verified" size={14} />
+                                        Discord verified
+                                      </span>
+                                      <GlassButton
+                                        className="community-lyrics-auth-button"
+                                        size="sm"
+                                        type="button"
+                                        onClick={handleDiscordSignOut}
+                                      >
+                                        Sign out
+                                      </GlassButton>
+                                    </div>
+                                  ) : (
+                                    <GlassButton
+                                      className="community-lyrics-auth-button"
+                                      size="sm"
+                                      type="button"
+                                      disabled={discordAuth.loading || !discordAuth.configured}
+                                      icon={<AppIcon name="login" size={14} />}
+                                      iconPosition="start"
+                                      onClick={beginDiscordSignIn}
+                                    >
+                                      Sign in with Discord
+                                    </GlassButton>
+                                  )}
+                                </div>
+                                <div className="community-lyrics-field-heading">
+                                  <label htmlFor="community-lyrics">Lyrics</label>
+                                  <span className={`community-lyrics-format${contributionLyrics.trim() && contributionValidation.valid ? " is-detected" : ""}`}>
+                                    {contributionLyrics.trim() && contributionValidation.valid
+                                      ? `DETECTED · ${contributionValidation.format === "plain" ? "PLAIN TEXT" : contributionValidation.format.toUpperCase()}`
+                                      : "AUTO"}
+                                  </span>
+                                </div>
+                                <textarea
+                                  id="community-lyrics"
+                                  value={contributionLyrics}
+                                  onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
+                                  placeholder="Paste lyrics here…"
+                                  rows={6}
+                                  maxLength={30000}
+                                  aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
+                                  required
+                                />
+                                <div className="community-lyrics-meta">
+                                  <span>{contributionLyrics.length.toLocaleString()} / 30,000</span>
+                                </div>
+                                {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
+                                {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
+                                <GlassDialogFooter className="community-lyrics-footer">
+                                  <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
+                                  <button
+                                    className="community-lyrics-submit"
+                                    type="submit"
+                                    disabled={contributionBusy || !contributionValidation.valid}
+                                  >
+                                    {contributionBusy ? "Saving…" : "Submit lyrics"}
+                                  </button>
+                                </GlassDialogFooter>
+                              </form>
                             </div>
-                          </div>
-                          <GlassDialogDescription>Add the missing lyrics to the Adi Lyrics library.</GlassDialogDescription>
-                          <div className="community-lyrics-track">
-                            <Artwork song={selectedSong} size={120} />
-                            <div>
-                              <strong>{selectedSong.trackName}</strong>
-                              <span>{selectedSong.artistName}</span>
-                              {selectedSong.collectionName && <small>{selectedSong.collectionName}</small>}
-                            </div>
-                          </div>
-                          <form onSubmit={submitLyrics} className="community-lyrics-form">
-                            <div className="community-lyrics-field-heading">
-                              <label htmlFor="community-lyrics">Lyrics</label>
-                              <span>Plain text or valid LRC</span>
-                            </div>
-                            <textarea
-                              id="community-lyrics"
-                              value={contributionLyrics}
-                              onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
-                              placeholder={"Paste lyrics here…\n\n[Verse 1]\nYour lyrics go here"}
-                              rows={9}
-                              maxLength={30000}
-                              aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
-                              required
-                            />
-                            <div className="community-lyrics-meta">
-                              <span>{contributionLyrics.length.toLocaleString()} / 30,000</span>
-                              <span>No links, HTML, or code</span>
-                            </div>
-                            {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
-                            {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
-                            <GlassDialogFooter>
-                              <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
-                              <button className="community-lyrics-submit" type="submit" disabled={contributionBusy || !contributionValidation.valid}>
-                                {contributionBusy ? "Saving…" : "Submit lyrics"}
-                              </button>
-                            </GlassDialogFooter>
-                          </form>
-                        </GlassDialogContent>
-                      </GlassDialog>
+                          </GlassDialogContent>
+                        </GlassDialog>
+                      </div>
                     </div>
                   )}
                   {!lyricsBusy && !lyricsError && lyrics && (

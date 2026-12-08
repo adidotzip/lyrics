@@ -1,9 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  artworkUrl, getAlbumTracks, getArtistAlbums, getLyrics, normalizeSong,
-  readLyricsPayload, searchMusic, splitLrc
+  artworkUrl, cacheDynamicArtwork, cacheSongArtworks, getAlbumTracks, getArtistAlbums, getCachedDynamicArtwork,
+  getCachedSongArtwork, getDynamicArtwork, getLyrics, getSongMetadata, normalizeSong, readLyricsPayload,
+  searchMusic, splitLrc, songFromPath, songPath, submitCommunityLyrics
 } from "./api.js";
+
+test("builds concise encoded song paths and reads them back", () => {
+  assert.equal(
+    songPath({ trackName: "Blinding Lights", artistName: "The Weeknd" }),
+    "/The%20Weeknd/Blinding%20Lights/"
+  );
+  assert.deepEqual(
+    songFromPath("/The%20Weeknd/Blinding%20Lights/"),
+    { artistName: "The Weeknd", trackName: "Blinding Lights" }
+  );
+  assert.equal(songFromPath("/"), null);
+});
 
 test("normalizes iTunes catalog song fields", () => {
   const song = normalizeSong({ trackName: "Song", artistName: "Artist", artworkUrl100: "cover" });
@@ -36,6 +49,46 @@ test("only accepts an explicitly found lyrics payload", () => {
   assert.deepEqual(readLyricsPayload({ found: true, lyrics: { plainLyrics: "words" } }), { plainLyrics: "words" });
   assert.equal(readLyricsPayload({ found: false, lyrics: { plainLyrics: "not found" } }), null);
   assert.equal(readLyricsPayload({ found: true, lyrics: null }), null);
+});
+
+test("community submissions include the contributor display name", async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url: String(url), options };
+    return new Response(JSON.stringify({ ok: true }), { status: 201 });
+  };
+
+  try {
+    await submitCommunityLyrics(
+      { trackId: "123", trackName: "Song", artistName: "Artist" },
+      "[00:01.00]A lyric line",
+      "Contributor"
+    );
+    assert.equal(request.url, "/api/community-lyrics");
+    assert.equal(JSON.parse(request.options.body).contributorName, "Contributor");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("anonymous community submissions omit contributor name", async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url: String(url), options };
+    return new Response(JSON.stringify({ ok: true }), { status: 201 });
+  };
+
+  try {
+    await submitCommunityLyrics(
+      { trackId: "123", trackName: "Song", artistName: "Artist" },
+      "A lyric line"
+    );
+    assert.equal(Object.hasOwn(JSON.parse(request.options.body), "contributorName"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("parses line-synced LRC timestamps and drops empty lines", () => {
@@ -88,6 +141,87 @@ test("search and browse helpers use the matching catalogue endpoints", async () 
       assert.equal(urls[index + 4].searchParams.get("provider"), provider);
       assert.equal(urls[index + 4].searchParams.get("prefer"), "plain");
     }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("song metadata lookup uses the iTunes metadata endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  let url;
+  globalThis.fetch = async requestUrl => {
+    url = new URL(String(requestUrl), "http://localhost");
+    return new Response(JSON.stringify({ found: true, metadata: { artworkUrl: "cover" } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+
+  try {
+    await getSongMetadata({ trackName: "Song", artistName: "Artist" });
+    assert.equal(url.pathname, "/api/metadata");
+    assert.equal(url.searchParams.get("track"), "Song");
+    assert.equal(url.searchParams.get("artist"), "Artist");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("caches album artwork for every track in the album", () => {
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const values = new Map();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: key => values.get(key) || null,
+      setItem: (key, value) => values.set(key, value)
+    }
+  });
+
+  try {
+    cacheSongArtworks(
+      [{ trackName: "Track", artistName: "Artist" }],
+      { collectionName: "Album", artworkUrl100: "cover" }
+    );
+    assert.equal(getCachedSongArtwork({ trackName: "Track", artistName: "Artist" }).artworkUrl100, "cover");
+    cacheDynamicArtwork(
+      { trackName: "Track", artistName: "Artist", collectionName: "Album" },
+      { url: "https://example.com/art.m3u8" }
+    );
+    assert.equal(
+      getCachedDynamicArtwork({ trackName: "Another track", artistName: "Artist", collectionName: "Album" }).url,
+      "https://example.com/art.m3u8"
+    );
+    cacheSongArtworks([{ trackName: "Track", artistName: "Artist", collectionName: "Album", artworkUrl100: "cover" }]);
+    assert.equal(getCachedDynamicArtwork({ artistName: "Artist", collectionName: "Album" }).checked, true);
+  } finally {
+    if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test("dynamic artwork lookup requests the API with artist, album, and track", async () => {
+  const originalFetch = globalThis.fetch;
+  let url;
+  globalThis.fetch = async requestUrl => {
+    url = new URL(String(requestUrl));
+    return new Response(JSON.stringify({ url: "https://example.com/art.m3u8" }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+
+  try {
+    await getDynamicArtwork({
+      artistName: "Artist",
+      collectionName: "Album Name",
+      trackName: "Track Name"
+    });
+    assert.equal(url.origin, "https://artwork.m8tec.top");
+    assert.equal(url.pathname, "/api/v1/artwork/search");
+    assert.equal(url.searchParams.get("artist"), "Artist");
+    assert.equal(url.searchParams.get("album"), "Album Name");
+    assert.equal(url.searchParams.get("title"), "Track Name");
   } finally {
     globalThis.fetch = originalFetch;
   }

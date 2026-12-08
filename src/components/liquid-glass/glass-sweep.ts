@@ -45,14 +45,16 @@ import { WaveRenderer, type DotBuffer } from './glass-wave-renderer'
  * (1: with it, higher: late, lower: early) and `dragHaze` how soft the ring around the point is
  * by then (0 to 1). `warm` is how long after `pullPage` is called what the lean and the sweep make
  * the first time is made ahead (ms; 0: as they are first needed, in the middle of the first pull).
- * `look` is what crosses the screen once the page has been struck: `wave`, or `band`, which all of
- * the numbers above about a band belong to. `wave` is the wave's own numbers, over the defaults of
+ * `look` is what crosses the screen once the page has been struck: `wave`. (`band` is the band
+ * that plays where there is no WebGL2, which all of the numbers above about a band belong to; it
+ * is not offered as a look, and is kept only for a turn that is drawn as glimm's own, such as a
+ * theme switch.) `wave` is the wave's own numbers, over the defaults of
  * its type (a ring for `center`, a front for a side; see glass-wave-model.ts), and `letGo` how long
  * the page takes to let go of its lean as the wave leaves (ms).
  */
 export type SweepFrom = 'top' | 'bottom' | 'left' | 'right' | 'center'
 const FROM: SweepFrom[] = ['top', 'bottom', 'left', 'right', 'center']
-/** What crosses the screen once the page has been struck: the wave, or the band of glimm's that came before it. */
+/** What crosses the screen once the page has been struck: the wave. `band` is the band that plays where there is no WebGL2, not a look to choose. */
 export type SweepLook = 'wave' | 'band'
 /** Any of the wave's own numbers (`glass-wave-model.ts`), over the defaults of its type. Lengths are in points: they grow with the screen. */
 export type SweepWave = Partial<Omit<WaveStyle, 'type' | 'palette' | 'cornerRadius'>>
@@ -427,8 +429,7 @@ function rename(marked: Set<Element>) {
 
 // ── The wave ─────────────────────────────────────────────────────────────────
 //
-// What crosses the screen once the page has been struck (`SWEEP.look`, `wave` unless a caller
-// asks for the band): Jakub Antalik's Distortion Waves (libraries.dev/waves, MIT). Its timeline
+// What crosses the screen once the page has been struck (`SWEEP.look`, `wave`): Jakub Antalik's Distortion Waves (libraries.dev/waves, MIT). Its timeline
 // and its shader are his files, taken whole (glass-wave-model.ts, glass-wave-renderer.ts): a front
 // that bends and blurs the page as it passes, colour on the front and left on the edges of the
 // screen, and particles thrown out ahead. What is written here is what a whole page needs that a
@@ -986,13 +987,7 @@ export type SweepOptions = {
    * light, pale); `null` is the kit's palette. Default: `SWEEP.colors`.
    */
   colors?: readonly string[] | null
-  /**
-   * What crosses the screen: `wave`, which bends and blurs the page as it passes, or `band`, the
-   * band of colour that came before it (a crest in the kit's palette, a front with a wake in your
-   * colours). Default: `SWEEP.look`.
-   */
-  look?: SweepLook
-  /**
+    /**
    * Numbers of `SWEEP` for this turn alone: a turn that is not the app's usual one (a quick one,
    * a palette of its own) without touching `SWEEP`. `from` and `colors` above win over it.
    */
@@ -1019,8 +1014,8 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
   const taken = pulled
   pulled = null
   const engine = canSweep() && !playing ? getGlassEngine() : null
-  // The wave, where it can be drawn (WebGL2); the band where a caller asks for it, or where it cannot.
-  const w = engine && (own.look ?? S.look) === 'wave' ? waveOf() : null
+  // The wave, where it can be drawn (WebGL2); the band where it cannot.
+  const w = engine && S.look === 'wave' ? waveOf() : null
   if (engine && w) return turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors: given?.length ? given : null, taken, engine, w })
   const b = engine && bandOf()
   if (!engine || !b) {

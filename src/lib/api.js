@@ -1,4 +1,140 @@
 const API_BASE = import.meta.env?.VITE_LYRICS_API_URL || "";
+const DYNAMIC_ARTWORK_API = "https://artwork.m8tec.top";
+const SONG_ARTWORK_CACHE_KEY = "adi-lyrics-artwork-v1";
+const MAX_SONG_ARTWORK_CACHE_ENTRIES = 300;
+
+function normalizedCachePart(value) {
+  return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+function artworkKey(artist, track) {
+  return `${normalizedCachePart(artist)}\u0000${normalizedCachePart(track)}`;
+}
+
+function albumArtworkKey(artist, album) {
+  return `${normalizedCachePart(artist)}\u0000${normalizedCachePart(album)}`;
+}
+
+function readSongArtworkCache() {
+  try {
+    const value = JSON.parse(localStorage.getItem(SONG_ARTWORK_CACHE_KEY) || "[]");
+    return Array.isArray(value) ? value.filter(entry =>
+      entry && typeof entry.artistName === "string" &&
+      typeof entry.trackName === "string" &&
+      typeof entry.artworkUrl100 === "string"
+    ) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function getCachedSongArtwork(song) {
+  if (typeof localStorage === "undefined") return null;
+  const key = artworkKey(song?.artistName || song?.artist, song?.trackName || song?.track);
+  const cached = readSongArtworkCache().find(entry => artworkKey(entry.artistName, entry.trackName) === key);
+  if (!cached || (!cached.artworkUrl100 && !cached.collectionName)) return null;
+  return { ...cached };
+}
+
+export function cacheSongArtworks(songs, album = null) {
+  if (typeof localStorage === "undefined" || !Array.isArray(songs)) return;
+  const entries = readSongArtworkCache();
+  const albumArtwork = album?.artworkUrl100 || album?.artworkUrl || "";
+  const albumName = album?.collectionName || album?.album || album?.name || "";
+  for (const song of songs) {
+    const artistName = String(song?.artistName || song?.artist || album?.artistName || album?.artist || "").trim();
+    const trackName = String(song?.trackName || song?.track || "").trim();
+    const artworkUrl100 = String(song?.artworkUrl100 || song?.artworkUrl || albumArtwork).trim();
+    const collectionName = song?.collectionName || song?.album || albumName;
+    if (!artistName || !trackName || (!artworkUrl100 && !collectionName)) continue;
+    const key = artworkKey(artistName, trackName);
+    const previousIndex = entries.findIndex(item => artworkKey(item.artistName, item.trackName) === key);
+    const previous = previousIndex === -1 ? null : entries.splice(previousIndex, 1)[0];
+    entries.unshift({
+      ...previous,
+      artistName,
+      trackName,
+      artworkUrl100,
+      collectionName,
+      trackId: song?.trackId || song?.id || previous?.trackId || null
+    });
+  }
+  try {
+    localStorage.setItem(SONG_ARTWORK_CACHE_KEY, JSON.stringify(entries.slice(0, MAX_SONG_ARTWORK_CACHE_ENTRIES)));
+  } catch (error) {
+    console.warn("Song artwork cache could not be saved:", error.message);
+  }
+}
+
+export function getCachedDynamicArtwork(song) {
+  if (typeof localStorage === "undefined") return null;
+  const artistName = song?.artistName || song?.artist;
+  const albumName = song?.collectionName || song?.album;
+  if (!artistName || !albumName) return null;
+  const key = albumArtworkKey(artistName, albumName);
+  const cached = readSongArtworkCache().find(entry =>
+    entry.dynamicArtworkChecked === true &&
+    albumArtworkKey(entry.artistName, entry.collectionName) === key
+  );
+  return cached ? { checked: true, url: cached.dynamicArtworkUrl || "" } : null;
+}
+
+export function cacheDynamicArtwork(song, result) {
+  if (typeof localStorage === "undefined") return;
+  const artistName = String(song?.artistName || song?.artist || "").trim();
+  const trackName = String(song?.trackName || song?.track || "").trim();
+  const collectionName = String(song?.collectionName || song?.album || "").trim();
+  if (!artistName || !trackName || !collectionName) return;
+  const url = typeof result?.url === "string" && result.url.startsWith("https://") ? result.url : "";
+  const urlTall = typeof result?.url_tall === "string" && result.url_tall.startsWith("https://") ? result.url_tall : "";
+  const albumKey = albumArtworkKey(artistName, collectionName);
+  const entries = readSongArtworkCache();
+  let foundTrack = false;
+  for (const entry of entries) {
+    if (albumArtworkKey(entry.artistName, entry.collectionName) !== albumKey) continue;
+    entry.dynamicArtworkChecked = true;
+    entry.dynamicArtworkUrl = url;
+    entry.dynamicArtworkTallUrl = urlTall;
+    if (artworkKey(entry.artistName, entry.trackName) === artworkKey(artistName, trackName)) foundTrack = true;
+  }
+  if (!foundTrack) {
+    entries.unshift({
+      artistName,
+      trackName,
+      artworkUrl100: String(song?.artworkUrl100 || song?.artworkUrl || ""),
+      collectionName,
+      trackId: song?.trackId || song?.id || null,
+      dynamicArtworkChecked: true,
+      dynamicArtworkUrl: url,
+      dynamicArtworkTallUrl: urlTall
+    });
+  }
+  try {
+    localStorage.setItem(SONG_ARTWORK_CACHE_KEY, JSON.stringify(entries.slice(0, MAX_SONG_ARTWORK_CACHE_ENTRIES)));
+  } catch (error) {
+    console.warn("Dynamic artwork cache could not be saved:", error.message);
+  }
+}
+
+export function songPath(song) {
+  const artist = String(song?.artistName || song?.artist || "").trim();
+  const track = String(song?.trackName || song?.track || "").trim();
+  if (!artist || !track) return "/";
+  return `/${encodeURIComponent(artist)}/${encodeURIComponent(track)}/`;
+}
+
+export function songFromPath(pathname) {
+  const segments = String(pathname || "").split("/").filter(Boolean);
+  if (segments.length !== 2) return null;
+  try {
+    return {
+      artistName: decodeURIComponent(segments[0]),
+      trackName: decodeURIComponent(segments[1])
+    };
+  } catch {
+    return null;
+  }
+}
 
 async function request(path, { signal } = {}) {
   const response = await fetch(API_BASE + path, {
@@ -26,6 +162,37 @@ export function searchMusic(query, signal, type = "song") {
   return request("/api/music/search?" + params.toString(), { signal });
 }
 
+export function getSongMetadata(song, signal) {
+  const params = new URLSearchParams({
+    track: song.trackName || song.track || "",
+    artist: song.artistName || song.artist || ""
+  });
+  return request("/api/metadata?" + params.toString(), { signal });
+}
+
+export async function getDynamicArtwork(song, signal) {
+  const artist = song.artistName || song.artist || "";
+  const album = song.collectionName || song.album || "";
+  if (!artist || !album) return null;
+  const params = new URLSearchParams({
+    artist,
+    album,
+    title: song.trackName || song.track || ""
+  });
+  const response = await fetch(`${DYNAMIC_ARTWORK_API}/api/v1/artwork/search?${params}`, {
+    headers: { Accept: "application/json" },
+    signal
+  });
+  if (response.status === 404) return null;
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("The dynamic artwork API returned an unreadable response.");
+  }
+  if (!response.ok) throw new Error(payload?.message || payload?.error || "Dynamic artwork lookup failed (" + response.status + ").");
+  return payload;
+}
 
 export function getArtistAlbums(artistId, signal) {
   const params = new URLSearchParams({ id: String(artistId), entity: "album", limit: "50" });
@@ -55,21 +222,44 @@ function lyricsApiPath(song, provider, prefer) {
   return "/api/lyrics?" + params.toString();
 }
 
-export function submitCommunityLyrics(song, lyrics) {
+export function submitCommunityLyrics(song, lyrics, contributorName) {
+  const submission = {
+    trackId: song.trackId,
+    track: song.trackName,
+    artist: song.artistName,
+    album: song.collectionName,
+    duration: song.trackTimeMillis ? song.trackTimeMillis / 1000 : null,
+    lyrics
+  };
+  if (typeof contributorName === "string" && contributorName.trim()) {
+    submission.contributorName = contributorName.trim();
+  }
   return fetch(API_BASE + "/api/community-lyrics", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      trackId: song.trackId,
-      track: song.trackName,
-      artist: song.artistName,
-      album: song.collectionName,
-      duration: song.trackTimeMillis ? song.trackTimeMillis / 1000 : null,
-      lyrics
-    })
+    body: JSON.stringify(submission)
   }).then(async response => {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload?.message || "Could not submit lyrics.");
+    return payload;
+  });
+}
+
+export function getDiscordSession(signal) {
+  return request("/api/auth/session", { signal });
+}
+
+export function discordSignInUrl(returnTo = "/") {
+  return API_BASE + "/api/auth/discord?return_to=" + encodeURIComponent(returnTo);
+}
+
+export function signOutDiscord() {
+  return fetch(API_BASE + "/api/auth/logout", {
+    method: "POST",
+    headers: { Accept: "application/json" }
+  }).then(async response => {
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload?.message || "Could not sign out.");
     return payload;
   });
 }

@@ -1,10 +1,12 @@
 import { createClient } from "@libsql/client";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import lyricsHandler from "./index.js";
 import { validateCommunityLyrics } from "../src/lib/community-lyrics.js";
 
 const TURSO_URL = "libsql://lyrics-adidotzip.aws-ap-south-1.turso.io";
 let client;
 let schemaPromise;
+let communitySchemaPromise;
 
 function database() {
   if (!process.env.T) return null;
@@ -96,41 +98,108 @@ async function writeChart(db, key, payload) {
   });
 }
 
-function send(res, status, payload, headers = {}) {
-  res.statusCode = status;
-  res.setHeader("content-type", "application/json; charset=utf-8");
-  res.setHeader("cache-control", "public, max-age=60, stale-while-revalidate=300");
-  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
-  res.end(JSON.stringify(payload, null, 2));
+const DISCORD_SESSION_COOKIE = "adi_lyrics_session";
+const DISCORD_STATE_COOKIE = "adi_lyrics_state";
+const DISCORD_SESSION_SECONDS = 60 * 60 * 24 * 7;
+
+function discordConfig() {
+  const clientId = String(process.env.DISCORD_CLIENT_ID || "").trim();
+  const clientSecret = String(process.env.DISCORD_CLIENT_SECRET || "").trim();
+  const redirectUri = String(process.env.DISCORD_REDIRECT_URI || "").trim();
+  const sessionSecret = String(process.env.DISCORD_SESSION_SECRET || "");
+  if (!clientId || !clientSecret || !sessionSecret || sessionSecret.length < 32) return null;
+  try {
+    const redirect = new URL(redirectUri);
+    if (redirect.protocol !== "https:" || redirect.pathname !== "/api/auth/discord/callback" ||
+        redirect.username || redirect.password || redirect.search || redirect.hash) return null;
+  } catch {
+    return null;
+  }
+  return { clientId, clientSecret, redirectUri, sessionSecret };
 }
 
-export default async function handler(req, res) {
-  const url = new URL(req.url, "https://lyrics.adi.rest");
-  const isCommunityLyrics = ["/api/community-lyrics", "/community-lyrics"].includes(url.pathname);
-  if (req.method === "POST" && isCommunityLyrics) {
-    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
-    const track = String(body.track || "").trim();
-    const artist = String(body.artist || "").trim();
-    const album = String(body.album || "").trim();
-    const trackId = String(body.trackId || "").trim();
-    const durationValue = Number(body.duration);
-    const duration = Number.isFinite(durationValue) && durationValue > 0 && durationValue <= 86400 ? durationValue : null;
-    const validation = validateCommunityLyrics(body.lyrics);
-    const safeMetadata = value => value.length > 0 && value.length <= 200 &&
-      !/[<>\u0000-\u001F\u007F]/.test(value) && !/\b(?:https?|ftp|file|data|javascript|mailto):|\bwww\./i.test(value);
-    if (!safeMetadata(track) || !safeMetadata(artist) || (album && !safeMetadata(album)) ||
-        (trackId && !/^[a-zA-Z0-9_-]{1,80}$/.test(trackId)) || !validation.valid) {
-      return send(res, 400, {
-        error: "invalid_submission",
-        message: !validation.valid ? validation.message : "The song information is invalid. Refresh the song and try again."
-      }, { "cache-control": "no-store" });
+function signedToken(payload, secret) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = createHmac("sha256", secret).update(encoded).digest("base64url");
+  return `${encoded}.${signature}`;
+}
+
+function readSignedToken(token, secret) {
+  if (typeof token !== "string") return null;
+  const [encoded, signature, extra] = token.split(".");
+  if (!encoded || !signature || extra !== undefined) return null;
+  const expected = createHmac("sha256", secret).update(encoded).digest();
+  let actual;
+  try {
+    actual = Buffer.from(signature, "base64url");
+  } catch {
+    return null;
+  }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    return payload && Number.isFinite(payload.exp) && payload.exp > Date.now() ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCookie(req, name) {
+  const header = String(req.headers?.cookie || "");
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator >= 0 && part.slice(0, separator).trim() === name) {
+      return part.slice(separator + 1).trim();
     }
-    const lyrics = validation.lyrics;
-    let db;
-    try {
-      db = database();
-      if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." }, { "cache-control": "no-store" });
-      await ensureSchema(db);
+  }
+  return "";
+}
+
+function discordSession(req, config) {
+  const payload = readSignedToken(readCookie(req, DISCORD_SESSION_COOKIE), config.sessionSecret);
+  if (!/^\d{15,25}$/.test(payload?.sub || "") ||
+      typeof payload?.name !== "string" || !payload.name.trim()) return null;
+  return { displayName: payload.name };
+}
+
+function authCookie(name, value, path, maxAge) {
+  return `${name}=${value}; Path=${path}; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+function isSameOriginRequest(req, config) {
+  try {
+    const origin = new URL(String(req.headers?.origin || "")).origin;
+    const forwardedHost = String(req.headers?.["x-forwarded-host"] || "").split(",")[0].trim();
+    const host = forwardedHost || String(req.headers?.host || "").split(",")[0].trim();
+    const forwardedProtocol = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim();
+    const protocol = forwardedProtocol || "https";
+    const expectedOrigin = config ? new URL(config.redirectUri).origin : `${protocol}://${host}`;
+    return origin === expectedOrigin;
+  } catch {
+    return false;
+  }
+}
+
+function authRedirect(res, config, returnTo, result, additionalCookies = []) {
+  const origin = new URL(config.redirectUri).origin;
+  let destination;
+  try {
+    destination = new URL(typeof returnTo === "string" ? returnTo : "/", origin);
+    if (destination.origin !== origin || !destination.pathname.startsWith("/")) destination = new URL("/", origin);
+  } catch {
+    destination = new URL("/", origin);
+  }
+  destination.searchParams.set("discord", result);
+  res.statusCode = 302;
+  res.setHeader("cache-control", "no-store");
+  res.setHeader("location", destination.toString());
+  if (additionalCookies.length) res.setHeader("set-cookie", additionalCookies);
+  res.end();
+}
+
+function ensureCommunitySchema(db) {
+  if (!communitySchemaPromise) {
+    communitySchemaPromise = (async () => {
       await db.execute(`CREATE TABLE IF NOT EXISTS community_lyrics (
         id TEXT PRIMARY KEY,
         track_id TEXT,
@@ -141,19 +210,212 @@ export default async function handler(req, res) {
         plain_lyrics TEXT NOT NULL,
         source TEXT NOT NULL DEFAULT 'Adi Lyrics',
         status TEXT NOT NULL DEFAULT 'approved',
+        contributor_name TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(track_id)
       )`);
+      const columns = await db.execute("PRAGMA table_info(community_lyrics)");
+      if (!columns.rows?.some(column => String(column.name) === "contributor_name")) {
+        await db.execute("ALTER TABLE community_lyrics ADD COLUMN contributor_name TEXT");
+      }
+    })().catch(error => {
+      communitySchemaPromise = null;
+      throw error;
+    });
+  }
+  return communitySchemaPromise;
+}
+
+function send(res, status, payload, headers = {}) {
+  res.statusCode = status;
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.setHeader("cache-control", "public, max-age=60, stale-while-revalidate=300");
+  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+  res.end(JSON.stringify(payload, null, 2));
+}
+
+export default async function handler(req, res) {
+  const url = new URL(req.url, "https://lyrics.adi.rest");
+  const authRoute = url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/auth/");
+  if (authRoute) {
+    const route = url.pathname.replace(/^\/api/, "");
+    const config = discordConfig();
+    if (route === "/auth/session" && req.method === "GET") {
+      const session = config ? discordSession(req, config) : null;
+      return send(res, 200, {
+        configured: Boolean(config),
+        authenticated: Boolean(session),
+        user: session ? { displayName: session.displayName } : null
+      }, { "cache-control": "no-store" });
+    }
+    if (route === "/auth/logout" && req.method === "POST") {
+      if (config && !isSameOriginRequest(req, config)) {
+        return send(res, 403, { error: "invalid_origin" }, { "cache-control": "no-store" });
+      }
+      return send(res, 200, { ok: true }, {
+        "cache-control": "no-store",
+        "set-cookie": authCookie(DISCORD_SESSION_COOKIE, "", "/", 0)
+      });
+    }
+    if (route === "/auth/discord" && req.method === "GET") {
+      if (!config) {
+        return send(res, 503, {
+          error: "discord_auth_unavailable",
+          message: "Discord sign-in is not configured for this deployment."
+        }, { "cache-control": "no-store" });
+      }
+      const origin = new URL(config.redirectUri).origin;
+      let returnTo = url.searchParams.get("return_to") || "/";
+      try {
+        const destination = new URL(returnTo, origin);
+        returnTo = destination.origin === origin
+          ? `${destination.pathname}${destination.search}${destination.hash}`
+          : "/";
+      } catch {
+        returnTo = "/";
+      }
+      const state = randomBytes(32).toString("base64url");
+      const stateToken = signedToken({ state, returnTo, exp: Date.now() + 10 * 60 * 1000 }, config.sessionSecret);
+      const authorization = new URL("https://discord.com/oauth2/authorize");
+      authorization.searchParams.set("client_id", config.clientId);
+      authorization.searchParams.set("response_type", "code");
+      authorization.searchParams.set("redirect_uri", config.redirectUri);
+      authorization.searchParams.set("scope", "identify");
+      authorization.searchParams.set("state", state);
+      res.statusCode = 302;
+      res.setHeader("cache-control", "no-store");
+      res.setHeader("location", authorization.toString());
+      res.setHeader("set-cookie", authCookie(DISCORD_STATE_COOKIE, stateToken, "/api/auth/discord/callback", 600));
+      return res.end();
+    }
+    if (route === "/auth/discord/callback" && req.method === "GET") {
+      const stateToken = config
+        ? readSignedToken(readCookie(req, DISCORD_STATE_COOKIE), config.sessionSecret)
+        : null;
+      const clearState = authCookie(DISCORD_STATE_COOKIE, "", "/api/auth/discord/callback", 0);
+      const returnTo = stateToken?.returnTo || "/";
+      if (!config) {
+        return send(res, 503, {
+          error: "discord_auth_unavailable",
+          message: "Discord sign-in is not configured for this deployment."
+        }, { "cache-control": "no-store", "set-cookie": clearState });
+      }
+      if (url.searchParams.get("error")) return authRedirect(res, config, returnTo, "denied", [clearState]);
+      const state = url.searchParams.get("state") || "";
+      const code = url.searchParams.get("code") || "";
+      if (!stateToken?.state || stateToken.state !== state || !code) {
+        return authRedirect(res, config, returnTo, "invalid_state", [clearState]);
+      }
+
+      try {
+        const tokenResponse = await fetch("https://discord.com/api/oauth2/token", {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: config.redirectUri
+          }),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!tokenResponse.ok) {
+          console.warn("Discord OAuth token exchange failed with status", tokenResponse.status);
+          return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
+        }
+        const tokenPayload = await tokenResponse.json();
+        if (typeof tokenPayload?.access_token !== "string") {
+          return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
+        }
+        const profileResponse = await fetch("https://discord.com/api/users/@me", {
+          headers: { authorization: `Bearer ${tokenPayload.access_token}` },
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!profileResponse.ok) {
+          console.warn("Discord profile request failed with status", profileResponse.status);
+          return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
+        }
+        const profile = await profileResponse.json();
+        const id = typeof profile?.id === "string" ? profile.id : "";
+        const displayName = typeof profile?.global_name === "string" && profile.global_name.trim()
+          ? profile.global_name.trim()
+          : typeof profile?.username === "string" ? profile.username.trim() : "";
+        if (!/^\d{15,25}$/.test(id) || !displayName) {
+          return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
+        }
+        const sessionToken = signedToken({
+          sub: id,
+          name: displayName.slice(0, 64),
+          exp: Date.now() + DISCORD_SESSION_SECONDS * 1000
+        }, config.sessionSecret);
+        return authRedirect(res, config, returnTo, "connected", [
+          authCookie(DISCORD_SESSION_COOKIE, sessionToken, "/", DISCORD_SESSION_SECONDS),
+          clearState
+        ]);
+      } catch (error) {
+        console.warn("Discord OAuth request failed:", error?.message || "unknown error");
+        return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
+      }
+    }
+    return send(res, 404, { error: "not_found" }, { "cache-control": "no-store" });
+  }
+
+  const isCommunityLyrics = ["/api/community-lyrics", "/community-lyrics"].includes(url.pathname);
+  if (req.method === "POST" && isCommunityLyrics) {
+    const config = discordConfig();
+    const session = config ? discordSession(req, config) : null;
+    if (!isSameOriginRequest(req, config)) {
+      return send(res, 403, {
+        error: "invalid_origin",
+        message: "Submit lyrics from the Adi Lyrics site."
+      }, { "cache-control": "no-store" });
+    }
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const track = String(body.track || "").trim();
+    const artist = String(body.artist || "").trim();
+    const album = String(body.album || "").trim();
+    const trackId = String(body.trackId || "").trim();
+    const durationValue = Number(body.duration);
+    const duration = Number.isFinite(durationValue) && durationValue > 0 && durationValue <= 86400 ? durationValue : null;
+    const submittedContributorName = typeof body.contributorName === "string" ? body.contributorName.trim() : "";
+    const contributorName = session ? submittedContributorName : "";
+    const validation = validateCommunityLyrics(body.lyrics);
+    const safeMetadata = value => value.length > 0 && value.length <= 200 &&
+      !/[<>\u0000-\u001F\u007F]/.test(value) && !/\b(?:https?|ftp|file|data|javascript|mailto):|\bwww\./i.test(value);
+    if (!safeMetadata(track) || !safeMetadata(artist) || (album && !safeMetadata(album)) ||
+        (trackId && !/^[a-zA-Z0-9_-]{1,80}$/.test(trackId)) ||
+        contributorName.length > 60 ||
+        /[<>\u0000-\u001F\u007F]/.test(contributorName) ||
+        /\b(?:https?|ftp|file|data|javascript|mailto):|\bwww\./i.test(contributorName) ||
+        !validation.valid) {
+      return send(res, 400, {
+        error: "invalid_submission",
+        message: !validation.valid ? validation.message : "The song or contributor information is invalid. Check it and try again."
+      }, { "cache-control": "no-store" });
+    }
+    const lyrics = validation.lyrics;
+    let db;
+    try {
+      db = database();
+      if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." }, { "cache-control": "no-store" });
+      await ensureSchema(db);
+      await ensureCommunitySchema(db);
       const id = trackId || [track, artist, album].map(normalized).join("|");
       await db.execute({
-        sql: `INSERT INTO community_lyrics (id, track_id, track, artist, album, duration, plain_lyrics, source)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics')
+        sql: `INSERT INTO community_lyrics (id, track_id, track, artist, album, duration, plain_lyrics, source, contributor_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics', ?)
           ON CONFLICT(id) DO UPDATE SET track = excluded.track, artist = excluded.artist,
             album = excluded.album, duration = excluded.duration, plain_lyrics = excluded.plain_lyrics,
-            source = 'Adi Lyrics', created_at = datetime('now')`,
-        args: [id, trackId || null, track, artist, album || null, duration, lyrics]
+            source = 'Adi Lyrics', contributor_name = excluded.contributor_name, created_at = datetime('now')`,
+        args: [id, trackId || null, track, artist, album || null, duration, lyrics, contributorName || null]
       });
-      return send(res, 201, { ok: true, source: "Adi Lyrics", message: "Lyrics submitted successfully." }, { "cache-control": "no-store" });
+      return send(res, 201, {
+        ok: true,
+        source: "Adi Lyrics",
+        contributorName: contributorName || null,
+        message: "Lyrics submitted successfully."
+      }, { "cache-control": "no-store" });
     } catch (error) {
       console.error("Community lyrics submission failed:", error?.message || "unknown error");
       return send(res, 500, { error: "submission_failed", message: "Could not save these lyrics. Please try again." }, { "cache-control": "no-store" });
@@ -176,30 +438,33 @@ export default async function handler(req, res) {
 
   if (db && isLyrics && (!url.searchParams.get("provider") || url.searchParams.get("provider") === "adi-lyrics")) {
     try {
+      await ensureCommunitySchema(db);
       const trackId = String(url.searchParams.get("trackId") || "").trim();
       const track = String(url.searchParams.get("track") || url.searchParams.get("title") || url.searchParams.get("q") || "").trim();
       const artist = String(url.searchParams.get("artist") || "").trim();
       const match = trackId
-        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
+        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
         : await db.execute({
-            sql: "SELECT track, artist, album, duration, plain_lyrics FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
+            sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
             args: [track, artist, artist]
           });
       const row = match.rows?.[0];
       if (row) {
         const storedLyrics = String(row.plain_lyrics);
-        const isLrc = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/m.test(storedLyrics);
-        const syncedLyrics = isLrc
-          ? storedLyrics.split(/\r?\n/).filter(line => !/^\s*\[(?:ti|ar|al|by|re|ve|length|offset|kana|la|au|tool|id):/i.test(line)).join("\n")
-          : null;
-        const plainLyrics = isLrc
-          ? syncedLyrics.split(/\r?\n/).map(line => line.replace(/^(?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+\s*/, "")).join("\n").trim()
-          : storedLyrics;
+        const validation = validateCommunityLyrics(storedLyrics);
+        const format = validation.valid
+          ? validation.isTtml ? "ttml" : validation.isYaml ? "yaml" : validation.isLrc ? "lrc" : "plain"
+          : "plain";
         const lyrics = {
           track: String(row.track), artist: String(row.artist), album: row.album ? String(row.album) : null,
-          duration: row.duration == null ? null : Number(row.duration), plainLyrics,
-          syncedLyrics, ttml: null, format: isLrc ? "lrc" : "plain",
-          syncLevel: isLrc ? "line" : "none", provider: "adi-lyrics"
+          duration: row.duration == null ? (validation.valid ? validation.duration : null) : Number(row.duration),
+          plainLyrics: validation.valid ? validation.plainLyrics : storedLyrics,
+          syncedLyrics: validation.valid ? validation.syncedLyrics : null,
+          ttml: validation.valid ? validation.ttml || null : null,
+          format,
+          syncLevel: validation.valid ? validation.syncLevel || (validation.isLrc ? "line" : "none") : "none",
+          contributorName: row.contributor_name ? String(row.contributor_name) : null,
+          provider: "adi-lyrics"
         };
         return send(res, 200, { api: "Adi Lyrics", found: true, lyrics, best: lyrics, sources: ["adi-lyrics"] }, { "x-lyrics-cache": "COMMUNITY" });
       }

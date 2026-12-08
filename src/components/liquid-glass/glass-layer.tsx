@@ -1,3 +1,43 @@
+'use client'
+
+// GlassLayer — turns any positioned element (a button, a link, a pill) into liquid glass.
+// Put it as the FIRST child of the host and mark the host with `data-glass-host`:
+//
+//   <a data-glass-host href="/start" className="… rounded-full px-6 h-12">
+//     <GlassLayer material="clear" />
+//     Get started <ArrowRight />
+//   </a>
+//
+// The host keeps its own CSS look until the first glass frame is drawn, then the layer
+// sets `data-glass-ready` and the host drops its background, border and shadow (the
+// glass now draws them). Without WebGL2 nothing changes: the CSS look stays. Clear glass
+// also sets `data-glass-tone="light" | "dark"` from the colour it ends up, for the text.
+//
+// Hover swells the glass with wobbly springs and press grows it (the host scales with it);
+// `swell={false}` keeps it still, as a card's glass is. `blur` frosts what clear glass shows.
+// The gooey droplet (used only by GlassActionButton): the host's direct child marked
+// `data-glass-drop` sits at the end, and the glass separates around it (`apart`) or melts
+// back into one body (`merged`). Switching between the two animates, and the glass swells
+// once as it does under the pointer. With more than one such child (GlassSearch's layers) they
+// bud off the body's end as a chain instead, each to the place its own element has (BUD in
+// engine.ts). Each of those elements then carries `--glass-drop-x` (how far its droplet is from
+// that place, px), `--glass-drop-size` (the droplet's size, × its own) and `--glass-drop-out`
+// (how far out it is, 0–1): put them on its `translate`, `scale` and what fades in, and its
+// content rides with the glass.
+// Resize the host yourself, frame by frame (a spring on its height), and dispatch a
+// `glass-measure` event on it each time: the glass measures again on its very next frame
+// instead of waiting to be told the size changed.
+// `pulse`: change it and the glass answers once, as if hovered and pressed for a moment
+// (GlassActionButton does it when its action succeeds). While it does, the host carries `--glass-bend` (two numbers): put `scale: var(--glass-bend, 1)` on the
+// content that should stretch with the glass. `pulseHold` (seconds) keeps it swollen longer
+// before it lets go.
+// Hold the glass and drag away, and it comes after the pointer a little way, stretched along the
+// pull, then swings back like gel when let go (PULL in engine.ts): that is for buttons, which all
+// stand on this layer. `pull={false}` keeps one in its place. The host is stretched with CSS, label
+// included; the glass undoes that on its canvas and draws the stretch itself, so it stays a pill
+// and bends what really lies behind it. COPY VERBATIM.
+// MIT — https://github.com/bilalgursen/liquid-glass
+
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 
 import { drawAround, drawDom } from './dom-snapshot'

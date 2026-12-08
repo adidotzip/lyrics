@@ -22,7 +22,7 @@ The Vite app uses the existing API endpoints for Apple catalog search, current c
 
 ---
 **Please see: https://www.adi.rest/tos && https://www.adi.rest/privacy**
-(This API does not collect personal data about the applications using instead it stores the fetched lyrics in a DB; If you have any issues about your API being using in the project please contact me `im.adityasingh@icloud.com`)
+(The public lyrics API stores fetched lyrics in a database. Community submissions can be anonymous; signed-in contributors may include a display name. Discord account IDs are used only to verify the signed-in session and are not stored with submissions. For API-use concerns, contact `im.adityasingh@icloud.com`.)
 
 ## Turso caching
 

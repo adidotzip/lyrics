@@ -32,7 +32,9 @@ No sample songs, placeholder artwork or generated lyrics are bundled. A failed A
 
 ## Lyrics rendering
 
-TTML responses are passed directly to [am-lyrics](https://github.com/binimum/am-lyrics) for word-synced rendering. Actual LRC and plain-text responses use a readable fallback. The renderer's source attribution remains enabled, and its source project is linked in the footer.
+TTML responses are passed directly to [am-lyrics](https://github.com/binimum/am-lyrics) for word-synced rendering. LRC responses are converted to line-synced TTML, and plain-text responses are wrapped as untimed TTML so all lyric formats use the same renderer. Community contributions accept pasted plain text, LRC, TTML, and version 1.0 YAML with line and optional word timestamps; the format is detected automatically. Discord sign-in is optional. Signed-in users can add a verified credit name; anonymous submissions are accepted without a contributor name.
+
+To enable optional Discord credits, configure `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI`, and a random `DISCORD_SESSION_SECRET` of at least 32 characters in the deployment environment. Register the exact redirect URI `https://lyrics.adi.rest/api/auth/discord/callback` in the Discord application settings, or substitute the deployed API origin. Deploy the `/api/auth/*` function routes with the app. The session secret signs short-lived OAuth state and seven-day, HttpOnly sessions; keep it private.
 
 ## Liquid Glass
 

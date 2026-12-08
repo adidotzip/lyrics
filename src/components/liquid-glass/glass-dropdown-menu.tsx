@@ -1,35 +1,3 @@
-'use client'
-
-// GlassDropdownMenu — a menu of actions that is one body of liquid glass with the control that
-// opens it: the list swells out of the control, holds on by a neck that thins and snaps, and
-// closes by the same motion played backwards (GlassPopup, `glass-popup.tsx`).
-//
-//   <GlassDropdownMenu>
-//     <GlassDropdownMenuTrigger>Options</GlassDropdownMenuTrigger>
-//     <GlassDropdownMenuContent>
-//       <GlassDropdownMenuItem onSelect={rename}>Rename</GlassDropdownMenuItem>
-//       <GlassDropdownMenuSeparator />
-//       <GlassDropdownMenuItem destructive onSelect={remove}>Delete</GlassDropdownMenuItem>
-//     </GlassDropdownMenuContent>
-//   </GlassDropdownMenu>
-//
-// Out of a button group: wrap the group and the content, and put the trigger on one of its
-// items with `asChild`. The whole group is then the anchor, and the list takes its colour.
-//
-//   <GlassDropdownMenu>
-//     <GlassButtonGroup>
-//       <GlassButtonGroupItem>Snooze</GlassButtonGroupItem>
-//       <GlassDropdownMenuTrigger asChild>
-//         <GlassButtonGroupItem aria-label="More"><Ellipsis /></GlassButtonGroupItem>
-//       </GlassDropdownMenuTrigger>
-//     </GlassButtonGroup>
-//     <GlassDropdownMenuContent>…</GlassDropdownMenuContent>
-//   </GlassDropdownMenu>
-//
-// UI SDK owns the behaviour (keyboard, typeahead, focus, the top layer, positioning, ARIA); the
-// kit's engine owns the material. Needs @ui-sdk/core and @ui-sdk/react.
-// Without WebGL2 it is a plain frosted list.
-
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuProps } from '@ui-sdk/react/menu'
 import { Children, cloneElement, createContext, isValidElement, useContext, type CSSProperties, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 
