@@ -470,6 +470,12 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
     if (!modes.some(option => option.value === mode)) setMode(initialMode);
   }, [initialMode, mode, modes]);
 
+  // A newly loaded source can have a different sync level. Reset the display mode
+  // for that payload instead of carrying the previous source's word/line mode over.
+  useEffect(() => {
+    setMode(initialMode);
+  }, [lyrics?.ttml, lyrics?.syncLevel, lyrics?.syncedLyrics]);
+
   useEffect(() => {
     if (!hasTimedLyrics) return;
     playheadRef.current = 0;
@@ -618,7 +624,16 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
           <LyricsSourcePicker
             sources={sources}
             selectedSource={selectedSource}
-            onSelect={source => onSourceSelect(source, mode === "line" ? "line" : mode === "plain" ? "plain" : "word")}
+            onSelect={source => {
+              // Selecting the active source again should not restart an identical
+              // request. This also prevents rapid double-clicks from aborting a
+              // successful source lookup and replacing it with an empty result.
+              if (source === selectedSource) return;
+              onSourceSelect(
+                source,
+                mode === "plain" ? "plain" : mode === "line" || lyrics.syncLevel === "line" ? "line" : "word"
+              );
+            }}
           />
         </div>
       </div>
@@ -1123,8 +1138,19 @@ function App() {
   const loadLyrics = useCallback(async (song, provider = "", prefer = "word") => {
     const normalized = normalizeSong(song);
     if (!normalized) return;
-    lyricsAbort.current?.abort();
+    const songKey = `${normalized.artistName}\u0000${normalized.trackName}`;
+    const activeRequest = lyricsAbort.current;
+    if (
+      activeRequest && !activeRequest.signal.aborted &&
+      activeRequest.songKey === songKey &&
+      activeRequest.provider === provider &&
+      activeRequest.prefer === prefer
+    ) return;
+    activeRequest?.abort();
     const controller = new AbortController();
+    controller.songKey = songKey;
+    controller.provider = provider;
+    controller.prefer = prefer;
     lyricsAbort.current = controller;
     setLyricsSource(provider);
     setLyrics(null);
@@ -1150,7 +1176,10 @@ function App() {
     } catch (error) {
       if (error.name !== "AbortError" && !controller.signal.aborted) setLyricsError(error.message || "Lyrics could not be loaded.");
     } finally {
-      if (!controller.signal.aborted) setLyricsBusy(false);
+      if (!controller.signal.aborted && lyricsAbort.current === controller) {
+        lyricsAbort.current = null;
+        setLyricsBusy(false);
+      }
     }
   }, []);
 
