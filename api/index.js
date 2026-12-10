@@ -441,13 +441,14 @@ const providers = [
     let search;
     try { search = await searchSpotify(credentials.accessToken); }
     catch (error) {
-      if (error.status !== 401 || credentials.fromEnvironment) return [];
+      if (error.status === 404) return [];
+      if (error.status !== 401 || credentials.fromEnvironment) throw error;
       spotifyCredentialCache = null;
       try {
         credentials = await getSpotifyCredentials(true);
         if (!credentials.accessToken || !credentials.clientToken) throw new Error("Spotify Web Player credentials unavailable");
         search = await searchSpotify(credentials.accessToken);
-      } catch { return []; }
+      } catch (error) { throw error; }
     }
     const track = search?.data?.searchV2?.tracksV2?.items?.[0]?.item?.data;
     const trackId = firstString(track?.id, track?.uri?.split(":").pop());
@@ -461,7 +462,8 @@ const providers = [
         authorization: `Bearer ${credentials.accessToken}`, "app-platform": "WebPlayer"
       }});
     } catch (error) {
-      if (error.status !== 401 || credentials.fromEnvironment) return [];
+      if (error.status === 404) return [];
+      if (error.status !== 401 || credentials.fromEnvironment) throw error;
       spotifyCredentialCache = null;
       try {
         credentials = await getSpotifyCredentials(true);
@@ -470,7 +472,7 @@ const providers = [
           origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
           authorization: `Bearer ${credentials.accessToken}`, "app-platform": "WebPlayer"
         }});
-      } catch { return []; }
+      } catch (error) { throw error; }
     }
 
     const rawLines = Array.isArray(lyricData?.lyrics?.lines) ? lyricData.lyrics.lines : [];
