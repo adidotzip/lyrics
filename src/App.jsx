@@ -145,6 +145,7 @@ function ProviderDiagnostics({ statuses }) {
     if (status.status === "rate_limited") return "Rate limited";
     if (status.status === "unavailable") return "Provider unavailable";
     if (status.status === "not_found") return "No lyrics available";
+    if (status.status === "not_found") return "No lyrics available";
     return status.status || "Unknown";
   };
   const available = statuses.filter(status => status.status === "available" || status.status === "cached").length;
