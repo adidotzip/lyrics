@@ -157,30 +157,6 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
       }
     },
     {
-      id: "qqmusic",");
-        const details = page.match(new RegExp(`<div\\b[^>]*id=["'](?:lrc|lyrics)_${escapedId}_details["'][^>]*>([\\s\\S]*?)<\\/div>`, "i"))?.[1];
-        if (!details) return [];
-        const lyricText = details
-          .replace(/<br\\s*\\/?\\s*>/gi, "\\n")
-          .replace(/<\\/(?:p|div|li)>/gi, "\\n")
-          .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, "")
-          .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, "")
-          .replace(/<[^>]*>/g, "")
-          .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-          .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ")
-          .replace(/&#(\\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-          .replace(/\\n[ \\t]+/g, "\\n").trim();
-        if (!lyricText) return [];
-        const isSynced = /\\[\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]/.test(lyricText);
-        return normalizeMany({
-          trackName: input.track,
-          artistName: input.artist,
-          albumName: input.album,
-          duration: input.duration,
-          syncedLyrics: isSynced ? lyricText : null,
-          plainLyrics: isSynced ? null : lyricText
-        }, "megalobiz");
-      },
       id: "qqmusic",
       async search(input) {
         const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
