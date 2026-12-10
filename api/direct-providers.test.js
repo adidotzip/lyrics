@@ -168,3 +168,30 @@ test("Spotify lyrics use the Web Player color-lyrics endpoint", async () => {
     assert.match(payload.lyrics.syncedLyrics, /Spotify first line/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("Megalobiz scraped LRC is normalized as a direct provider", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    if (target.hostname === "www.megalobiz.com" && target.pathname === "/search/all") {
+      return new Response('<a href="/lrc/maker/Test+Track.123">Test Track by Test Artist</a>', {
+        status: 200, headers: { "content-type": "text/html" }
+      });
+    }
+    if (target.hostname === "www.megalobiz.com" && target.pathname.includes("/lrc/maker/")) {
+      return new Response('<div id="lrc_123_details"><span>[00:01.00]First line<br>[00:02.00]Second line</span></div>', {
+        status: 200, headers: { "content-type": "text/html" }
+      });
+    }
+    if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    throw new Error("Unexpected request: " + target.href);
+  };
+  const response = makeResponse();
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=Test%20Track&artist=Test%20Artist&provider=megalobiz&prefer=line" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(payload.found, true);
+    assert.equal(payload.lyrics.provider, "megalobiz");
+    assert.match(payload.lyrics.syncedLyrics, /\\[00:01.00\\]First line/);
+  } finally { globalThis.fetch = originalFetch; }
+});
