@@ -157,7 +157,7 @@ function ProviderDiagnostics({ statuses }) {
           <li key={status.provider}>
             <span>{lyricsSourceLabel(status.provider)}</span>
             <span className={status.status === "available" || status.status === "cached" ? "is-available" : ""}>
-              {statusLabel(status)}
+              {statusLabel(status)}{status.detail ? ` · ${status.detail}` : ""}
             </span>
           </li>
         ))}
