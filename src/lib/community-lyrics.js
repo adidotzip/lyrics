@@ -30,8 +30,9 @@ const TTML_HEAD_DENY = new Set([
 // Vendor attributes (lrc:key, lrc:songPart, itunes:*, ...) are fine; only link/event-style ones are denied.
 const TTML_ATTR_DENY = new Set(["href", "src", "srcdoc", "action", "formaction", "poster", "background", "data"]);
 const TTML_TIME_ATTRS = new Set(["begin", "end", "dur"]);
-// Accepts clock time (h:mm:ss.fff, h:mm:ss:ff), m:ss.fff, bare seconds (3.076) and offset times (1.5s, 300ms).
-const TTML_TIME = /^(?:\d+:\d{2}:\d{2}(?:[.:]\d+)?|\d+:\d{2}(?:\.\d+)?|\d+(?:\.\d+)?(?:h|ms|m|s|f|t)?)$/;
+// Accepts clock time (h:mm:ss.fff), m:ss.fff, bare seconds (3.076) and offset times (1.5s, 300ms).
+// Frame/tick expressions are rejected until frameRate/tickRate parameters are supported.
+const TTML_TIME = /^(?:\d+:\d{2}:\d{2}(?:\.\d+)?|\d+:\d{2}(?:\.\d+)?|\d+(?:\.\d+)?(?:h|ms|m|s)?)$/;
 const TTML_NAMESPACE = "http://www.w3.org/ns/ttml";
 
 const COMMON_TLDS = new Set([
@@ -94,7 +95,7 @@ function hasDisallowedDomain(text) {
   return candidates.some(host => {
     const parts = host.toLowerCase().split(".");
     const tld = parts.at(-1);
-    return parts.length >= 2 && COMMON_TLDS.has(tld) && !/^\d+$/.test(parts[0]);
+    return parts.length >= 2 && parts.every(part => part.length >= 2) && COMMON_TLDS.has(tld) && !/^\d+$/.test(parts[0]);
   });
 }
 
@@ -482,6 +483,8 @@ function walkTtml(element, zone, state, para) {
   }
   const timed = inspectTtmlAttributes(element, state);
 
+  if (zone === "body" && timed) state.hasBodyTiming = true;
+
   if (local === "br") {
     if (para) para.text += "\n";
     return;
@@ -523,14 +526,25 @@ function walkTtmlChildren(element, zone, state, para) {
 
 function parseTtmlLyrics(source) {
   const invalid = message => createResult({ message, lyrics: source });
-  const state = { paragraphs: [], hasTimedLines: false, hasTimedWords: false, durationMs: null };
+  const state = { paragraphs: [], hasTimedLines: false, hasTimedWords: false, hasBodyTiming: false, durationMs: null };
 
   try {
     const root = parseXmlTree(source);
     if (localName(root.name) !== "tt") return invalid("TTML must be a valid timed-text document.");
+    const rootPrefix = root.name.includes(":") ? root.name.split(":")[0] : "";
+    const namespace = root.attrs[rootPrefix ? `xmlns:${rootPrefix}` : "xmlns"];
+    const rootElements = root.children.filter(child => child.type === "element");
+    const bodyElements = rootElements.filter(child => localName(child.name) === "body");
+    const headElements = rootElements.filter(child => localName(child.name) === "head");
+    if (namespace !== TTML_NAMESPACE || bodyElements.length !== 1 || headElements.length > 1) {
+      return invalid("TTML must be a valid timed-text document.");
+    }
     // The root <tt> element itself: attributes are checked, children are walked in the "root" zone.
     inspectTtmlAttributes(root, state);
     walkTtmlChildren(root, "root", state, null);
+    if (state.paragraphs.length === 0 || !state.hasBodyTiming) {
+      return invalid("TTML must contain timed lyric paragraphs.");
+    }
   } catch (error) {
     if (error instanceof TtmlError) return invalid(error.message);
     throw error;
