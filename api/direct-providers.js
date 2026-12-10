@@ -20,6 +20,27 @@ function makeLrc(lines) {
   return output.length ? output.join("\n") : null;
 }
 
+
+function parseNeteaseYrc(value) {
+  if (typeof value !== "string" || !value.trim()) return [];
+  const rows = [];
+  for (const source of value.split(/\r?\n/)) {
+    const line = source.match(/^\[(\d+),(\d+)\](.*)$/);
+    if (!line) continue;
+    const startTimeMs = Number(line[1]);
+    const syllables = [];
+    const tokenPattern = /\((\d+),(\d+),\d+\)([^()]*)/g;
+    let token;
+    while ((token = tokenPattern.exec(line[3])) !== null) {
+      if (!token[3]) continue;
+      syllables.push({ startTimeMs: Number(token[1]), durationMs: Number(token[2]), text: token[3] });
+    }
+    const words = syllables.map(item => item.text).join("").trim();
+    if (Number.isFinite(startTimeMs) && words) rows.push({ startTimeMs, words, syllables });
+  }
+  return rows;
+}
+
 function parseJsonp(value) {
   if (typeof value !== "string") return value;
   const start = value.indexOf("{");
@@ -35,18 +56,38 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
       async search(input) {
         const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
         if (!query) return [];
+        const headers = { referer: "https://music.163.com/", "user-agent": "Mozilla/5.0" };
         const params = new URLSearchParams({ type: "1", limit: "8", offset: "0", s: query });
-        const data = await request(`https://music.163.com/api/search/pc?${params}`, {
-          headers: { referer: "https://music.163.com/", "user-agent": "Mozilla/5.0" }
-        });
+        const data = await request(`https://music.163.com/api/search/pc?${params}`, { headers });
         const songs = data?.result?.songs;
         if (!Array.isArray(songs)) return [];
-        const matches = await Promise.allSettled(songs.slice(0, 3).map(async song => {
-          const lyricParams = new URLSearchParams({ id: String(song.id), lv: "-1", kv: "-1", tv: "-1" });
-          const lyrics = await request(`https://music.163.com/api/song/lyric?${lyricParams}`, {
-            headers: { referer: "https://music.163.com/", "user-agent": "Mozilla/5.0" }
+        const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
+          const v1Params = new URLSearchParams({
+            id: String(song.id), cp: "false", tv: "0", lv: "0", rv: "0",
+            kv: "0", yv: "0", ytv: "0", yrv: "0"
           });
-          const lrc = firstString(lyrics?.lrc?.lyric, lyrics?.klyric?.lyric, lyrics?.tlyric?.lyric);
+          let lyrics = null;
+          try {
+            lyrics = await request(`https://music.163.com/api/song/lyric/v1?${v1Params}`, { headers });
+          } catch {}
+          const wordLines = parseNeteaseYrc(lyrics?.yrc?.lyric);
+          if (wordLines.length) {
+            return normalizeMany({
+              trackName: song.name,
+              artistName: song.artists?.map(item => item.name).filter(Boolean).join(", "),
+              albumName: song.album?.name,
+              duration: Number(song.duration) > 0 ? Number(song.duration) / 1000 : null,
+              plainLyrics: wordLines.map(line => line.words).join("\n"),
+              syncLyrics: wordLines,
+              hasWordSync: true
+            }, "netease");
+          }
+          let lrc = firstString(lyrics?.lrc?.lyric);
+          if (!lrc) {
+            const legacyParams = new URLSearchParams({ id: String(song.id), lv: "-1", kv: "-1", tv: "-1" });
+            const legacyLyrics = await request(`https://music.163.com/api/song/lyric?${legacyParams}`, { headers });
+            lrc = firstString(legacyLyrics?.lrc?.lyric);
+          }
           if (!lrc) return [];
           return normalizeMany({
             trackName: song.name,
@@ -58,9 +99,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           }, "netease");
         }));
         return matches.flatMap(item => item.status === "fulfilled" ? item.value : []);
-      }
-    },
-    {
+      },
       id: "qqmusic",
       async search(input) {
         const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
