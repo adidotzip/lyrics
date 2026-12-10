@@ -121,3 +121,50 @@ test("NetEase v1 word lyrics are normalized as word-synced lyrics", async () => 
     assert.equal(payload.lyrics.syncLyrics[0].words, "Hello world");
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("Spotify lyrics use the Web Player color-lyrics endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    if (target.hostname === "open.spotify.com" && target.pathname === "/api/token") {
+      return new Response(JSON.stringify({
+        accessToken: "spotify-test-token",
+        accessTokenExpirationTimestampMs: Date.now() + 600000
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "clienttoken.spotify.com") {
+      return new Response(JSON.stringify({ granted_token: { token: "spotify-client-token" } }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+    if (target.hostname === "api-partner.spotify.com") {
+      return new Response(JSON.stringify({ data: { searchV2: { tracksV2: { items: [{
+        item: { data: {
+          id: "spotify-track-id",
+          name: "Spotify Direct",
+          artists: { items: [{ profile: { name: "Spotify Artist" } }] },
+          albumOfTrack: { name: "Spotify Album" },
+          duration: { totalMilliseconds: 180000 }
+        } }
+      }] } } } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "spclient.wg.spotify.com" && target.pathname.endsWith("/color-lyrics/v2/track/spotify-track-id")) {
+      assert.equal(target.searchParams.get("market"), "from_token");
+      assert.equal(target.searchParams.get("vocalRemoval"), "false");
+      return new Response(JSON.stringify({ lyrics: { lines: [
+        { startTimeMs: "1000", words: "Spotify first line" },
+        { startTimeMs: "2500", words: "Spotify second line" }
+      ] } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    throw new Error("Unexpected request: " + target.href);
+  };
+  const response = makeResponse();
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=Spotify%20Direct&artist=Spotify%20Artist&provider=spotify&prefer=line" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(payload.found, true);
+    assert.equal(payload.lyrics.provider, "spotify");
+    assert.match(payload.lyrics.syncedLyrics, /Spotify first line/);
+  } finally { globalThis.fetch = originalFetch; }
+});
