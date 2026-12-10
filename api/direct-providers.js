@@ -100,6 +100,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         }));
         return matches.flatMap(item => item.status === "fulfilled" ? item.value : []);
       },
+    {
       id: "qqmusic",
       async search(input) {
         const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
