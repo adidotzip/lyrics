@@ -26,3 +26,10 @@ test("rejects TTML without timed lyric content", () => {
   assert.equal(result.valid, false);
   assert.equal(result.message, "TTML must contain timed lyric paragraphs.");
 });
+
+test("accepts lyrics longer than the former 30,000-character limit", () => {
+  const longLyrics = Array.from({ length: 61 }, () => "la ".repeat(166).trim()).join("\n");
+  assert.ok(longLyrics.length > 30_000);
+  const result = validateCommunityLyrics(longLyrics);
+  assert.equal(result.valid, true, result.message);
+});

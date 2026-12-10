@@ -1595,12 +1595,11 @@ function App() {
                                   onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
                                   placeholder="Paste lyrics here…"
                                   rows={6}
-                                  maxLength={30000}
                                   aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
                                   required
                                 />
                                 <div className="community-lyrics-meta">
-                                  <span>{contributionLyrics.length.toLocaleString()} / 30,000</span>
+                                  <span>{contributionLyrics.length.toLocaleString()} characters</span>
                                 </div>
                                 {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
                                 {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
