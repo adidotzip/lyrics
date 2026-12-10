@@ -533,7 +533,7 @@ function parseTtmlLyrics(source) {
     const root = parseXmlTree(source);
     if (localName(root.name) !== "tt") return invalid("TTML must be a valid timed-text document.");
     for (const [name, uri] of Object.entries(root.attrs)) {
-      const prefix = name.match(/^xmlns:([A-Za-z_][\\w.-]*)$/)?.[1];
+      const prefix = name.match(/^xmlns:([A-Za-z_][\w.-]*)$/)?.[1];
       if (prefix && uri === "https://composer.betterlyrics.org/ttml") state.betterLyricsMetaPrefixes.add(prefix);
     }
     const rootPrefix = root.name.includes(":") ? root.name.split(":")[0] : "";
