@@ -15,7 +15,7 @@ test("direct provider registry exposes additional independent sources", async ()
   try {
     await handler({ method: "GET", url: "/api/health" }, response);
     const payload = JSON.parse(response.body);
-    for (const id of ["netease", "qqmusic", "kuwo", "migu", "musixmatch", "youtube-music", "apple-music", "lyricsovh"]) {
+    for (const id of ["netease", "megalobiz", "qqmusic", "kuwo", "migu", "musixmatch", "youtube-music", "apple-music", "lyricsovh"]) {
       assert.ok(payload.providers.includes(id), `missing provider: ${id}`);
     }
   } finally { globalThis.fetch = originalFetch; }
@@ -192,6 +192,6 @@ test("Megalobiz scraped LRC is normalized as a direct provider", async () => {
     const payload = JSON.parse(response.body);
     assert.equal(payload.found, true);
     assert.equal(payload.lyrics.provider, "megalobiz");
-    assert.match(payload.lyrics.syncedLyrics, /\\[00:01.00\\]First line/);
+    assert.ok(payload.lyrics.syncedLyrics.includes("[00:01.00]First line"));
   } finally { globalThis.fetch = originalFetch; }
 });
