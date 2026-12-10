@@ -2,7 +2,7 @@ import { createClient } from "@libsql/client";
 import { createHmac } from "node:crypto";
 import { createAdditionalProviders } from "./direct-providers.js";
 
-const VERSION = "0.3.5";
+const VERSION = "0.3.6";
 const TIMEOUT_MS = 7000;
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
