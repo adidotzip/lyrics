@@ -6,7 +6,6 @@ import { parse as parseYaml } from "yaml";
 
 const MAX_INPUT_CHARS = 250_000;
 const MIN_LYRIC_CHARS = 10;
-const MAX_LYRIC_CHARS = 30_000;
 const MAX_LINES = 600;
 const MAX_LINE_CHARS = 500;
 const MAX_DURATION_MS = 86_400_000;
@@ -100,8 +99,8 @@ function hasDisallowedDomain(text) {
 }
 
 function validateLyricText(lyrics) {
-  if (typeof lyrics !== "string" || lyrics.length < MIN_LYRIC_CHARS || lyrics.length > MAX_LYRIC_CHARS) {
-    return `Lyrics must be between ${MIN_LYRIC_CHARS} and 30,000 characters.`;
+  if (typeof lyrics !== "string" || lyrics.length < MIN_LYRIC_CHARS) {
+    return `Lyrics must contain at least ${MIN_LYRIC_CHARS} characters.`;
   }
   if (HIDDEN_CHARS.test(lyrics)) return MSG_HIDDEN;
 
