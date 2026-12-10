@@ -58,7 +58,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         if (!query) return [];
         const headers = { referer: "https://music.163.com/", "user-agent": "Mozilla/5.0" };
         const params = new URLSearchParams({ type: "1", limit: "8", offset: "0", s: query });
-        const data = await request(`https://music.163.com/api/search/pc?${params}`, { headers });
+        const data = await request("https://music.163.com/api/search/pc?" + params, { headers });
         const songs = data?.result?.songs;
         if (!Array.isArray(songs)) return [];
         const matches = await Promise.allSettled(songs.slice(0, 5).map(async song => {
@@ -68,7 +68,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           });
           let lyrics = null;
           try {
-            lyrics = await request(`https://music.163.com/api/song/lyric/v1?${v1Params}`, { headers });
+            lyrics = await request("https://music.163.com/api/song/lyric/v1?" + v1Params, { headers });
           } catch {}
           const wordLines = parseNeteaseYrc(lyrics?.yrc?.lyric);
           if (wordLines.length) {
@@ -85,7 +85,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           let lrc = firstString(lyrics?.lrc?.lyric);
           if (!lrc) {
             const legacyParams = new URLSearchParams({ id: String(song.id), lv: "-1", kv: "-1", tv: "-1" });
-            const legacyLyrics = await request(`https://music.163.com/api/song/lyric?${legacyParams}`, { headers });
+            const legacyLyrics = await request("https://music.163.com/api/song/lyric?" + legacyParams, { headers });
             lrc = firstString(legacyLyrics?.lrc?.lyric);
           }
           if (!lrc) return [];
@@ -99,41 +99,65 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           }, "netease");
         }));
         return matches.flatMap(item => item.status === "fulfilled" ? item.value : []);
-      },
+      }
+    },
     {
       id: "megalobiz",
       async search(input) {
         if (!input.track || !input.artist) return [];
-        const query = `${input.artist}-${input.track}`;
         const searchParams = new URLSearchParams({
-          qry: query, "searchButton.x": "0", "searchButton.y": "0"
+          qry: input.artist + "-" + input.track,
+          "searchButton.x": "0",
+          "searchButton.y": "0"
         });
         const root = "https://www.megalobiz.com";
-        const html = await request(`${root}/search/all?${searchParams}`, {
+        const html = await request(root + "/search/all?" + searchParams, {
           headers: { referer: root + "/", "user-agent": "Mozilla/5.0" }
         });
         if (typeof html !== "string") return [];
-        const anchors = [...html.matchAll(/<a\\b[^>]*href=["'](\\/lrc\\/maker\\/[^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)];
+        const anchors = [...html.matchAll(/<a\b[^>]*href=["'](\/lrc\/maker\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
         const wantedTitle = normalizedKey(input.track);
         const wantedArtist = normalizedKey(input.artist);
-        const candidates = anchors.map(match => {
+        const candidate = anchors.map(match => {
           const label = match[2].replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&")
             .replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"')
-            .replace(/&nbsp;/g, " ").replace(/\\s+/g, " ").trim();
+            .replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
           const normalized = normalizedKey(label);
-          const titleMatch = normalized.includes(wantedTitle);
-          const artistMatch = normalized.includes(wantedArtist);
-          return { href: match[1].replace(/&amp;/g, "&"), label, score: (titleMatch ? 2 : 0) + (artistMatch ? 2 : 0) };
-        }).filter(item => item.score === 4).sort((a, b) => b.score - a.score);
-        const candidate = candidates[0];
+          const score = (normalized.includes(wantedTitle) ? 2 : 0) +
+            (normalized.includes(wantedArtist) ? 2 : 0);
+          return { href: match[1].replace(/&amp;/g, "&"), score };
+        }).filter(item => item.score === 4)[0];
         if (!candidate) return [];
         const page = await request(new URL(candidate.href, root).toString(), {
           headers: { referer: root + "/", "user-agent": "Mozilla/5.0" }
         });
         if (typeof page !== "string") return [];
-        const id = page.match(/id=["'](?:lrc|lyrics)_([^"']+)_details["']/i)?.[1];
-        if (!id) return [];
-        const escapedId = id.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\      id: "qqmusic",");
+        const details = page.match(/<div\b[^>]*id=["'](?:lrc|lyrics)_[^"']+_details["'][^>]*>([\s\S]*?)<\/div>/i)?.[1];
+        if (!details) return [];
+        const lyricText = details
+          .replace(/<br\s*\/?\s*>/gi, "\n")
+          .replace(/<\/(?:p|div|li)>/gi, "\n")
+          .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+          .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+          .replace(/<[^>]*>/g, "")
+          .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+          .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ")
+          .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+          .replace(/\n[ \t]+/g, "\n").trim();
+        if (!lyricText) return [];
+        const isSynced = /\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(lyricText);
+        return normalizeMany({
+          trackName: input.track,
+          artistName: input.artist,
+          albumName: input.album,
+          duration: input.duration,
+          syncedLyrics: isSynced ? lyricText : null,
+          plainLyrics: isSynced ? null : lyricText
+        }, "megalobiz");
+      }
+    },
+    {
+      id: "qqmusic",");
         const details = page.match(new RegExp(`<div\\b[^>]*id=["'](?:lrc|lyrics)_${escapedId}_details["'][^>]*>([\\s\\S]*?)<\\/div>`, "i"))?.[1];
         if (!details) return [];
         const lyricText = details
