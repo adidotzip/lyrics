@@ -420,7 +420,7 @@ const providers = [
     if (!query) return [];
     let credentials;
     try { credentials = await getSpotifyCredentials(); } catch { return []; }
-    if (!credentials?.accessToken || !credentials?.clientToken) return [];
+    if (!credentials?.accessToken || !credentials?.clientToken) throw new Error("Spotify Web Player credentials unavailable");
 
     const searchSpotify = token => request("https://api-partner.spotify.com/pathfinder/v2/query", {
       method: "POST",
@@ -445,7 +445,7 @@ const providers = [
       spotifyCredentialCache = null;
       try {
         credentials = await getSpotifyCredentials(true);
-        if (!credentials.accessToken || !credentials.clientToken) return [];
+        if (!credentials.accessToken || !credentials.clientToken) throw new Error("Spotify Web Player credentials unavailable");
         search = await searchSpotify(credentials.accessToken);
       } catch { return []; }
     }
@@ -454,7 +454,7 @@ const providers = [
     if (!trackId) return [];
 
     let lyricData;
-    const lyricsUrl = `https://spclient.wg.spotify.com/color-lyrics/v2/track/${encodeURIComponent(trackId)}?format=json&vnext=true`;
+    const lyricsUrl = `https://spclient.wg.spotify.com/color-lyrics/v2/track/${encodeURIComponent(trackId)}?format=json&market=from_token&vocalRemoval=false`;
     try {
       lyricData = await request(lyricsUrl, { headers: {
         origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
@@ -1280,7 +1280,7 @@ async function handle(req) {
   let statuses = settled.map((r, i) => r.status === "fulfilled"
     ? { provider: selected[i].id, ok: true, count: r.value.count }
     : { provider: selected[i].id, ok: false,
-        error: r.reason?.name === "AbortError" ? "timeout" : r.reason?.status === 429 ? "rate_limited" : "unavailable",
+        error: r.reason?.name === "AbortError" ? "timeout" : r.reason?.status === 429 ? "rate_limited" : r.reason?.status === 404 ? "not_found" : "unavailable",
         retryAfter: r.reason?.retryAfter || null });
   let results = dedupe(settled.flatMap(r => r.status === "fulfilled" ? r.value.results : []));
   results = results.map(result => ({ ...result, matchScore: titleArtistScore(result, input) }));
