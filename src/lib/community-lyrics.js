@@ -476,8 +476,10 @@ function inspectTtmlAttributes(element, state) {
 
 function walkTtml(element, zone, state, para) {
   const local = localName(element.name);
+  const prefix = element.name.includes(":") ? element.name.split(":")[0] : "";
+  const isBetterLyricsMeta = local === "meta" && zone === "head" && prefix && state.betterLyricsMetaPrefixes.has(prefix);
 
-  if (zone === "root" ? !["head", "body"].includes(local) : zone === "head" ? TTML_HEAD_DENY.has(local) : !TTML_BODY_TAGS.has(local)) {
+  if (zone === "root" ? !["head", "body"].includes(local) : zone === "head" ? (TTML_HEAD_DENY.has(local) && !isBetterLyricsMeta) : !TTML_BODY_TAGS.has(local)) {
     throw new TtmlError("TTML contains unsupported markup.");
   }
   const timed = inspectTtmlAttributes(element, state);
@@ -525,11 +527,15 @@ function walkTtmlChildren(element, zone, state, para) {
 
 function parseTtmlLyrics(source) {
   const invalid = message => createResult({ message, lyrics: source });
-  const state = { paragraphs: [], hasTimedLines: false, hasTimedWords: false, hasBodyTiming: false, durationMs: null };
+  const state = { paragraphs: [], hasTimedLines: false, hasTimedWords: false, hasBodyTiming: false, durationMs: null, betterLyricsMetaPrefixes: new Set() };
 
   try {
     const root = parseXmlTree(source);
     if (localName(root.name) !== "tt") return invalid("TTML must be a valid timed-text document.");
+    for (const [name, uri] of Object.entries(root.attrs)) {
+      const prefix = name.match(/^xmlns:([A-Za-z_][\\w.-]*)$/)?.[1];
+      if (prefix && uri === "https://composer.betterlyrics.org/ttml") state.betterLyricsMetaPrefixes.add(prefix);
+    }
     const rootPrefix = root.name.includes(":") ? root.name.split(":")[0] : "";
     const namespace = root.attrs[rootPrefix ? `xmlns:${rootPrefix}` : "xmlns"];
     const rootElements = root.children.filter(child => child.type === "element");
