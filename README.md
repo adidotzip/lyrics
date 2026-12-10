@@ -36,12 +36,13 @@ The API checks multiple sources, including:
 
 - [lrc.red](https://lrc.red/)
 - [lrcMUX](https://lrcmux.dev/)
+- [Megalobiz](https://www.megalobiz.com/) (scraped synchronized LRC)
 - [LRCLIB](https://lrclib.net/)
 - [Better Lyrics](https://lyrics-api-docs.boidu.dev/reference/get-lyrics)
 - [Unison](https://lyrics-api-docs.boidu.dev/unison)
 - [AMLL TTML Database](https://github.com/amll-dev/amll-ttml-db)
 - Spotify Web Player lyrics, retrieved directly by this API
-- KuGou, QQ Music (including timestamped LRC), NetEase Cloud Music, Kuwo, Migu and Deezer, queried directly
+- KuGou, QQ Music (including timestamped LRC), NetEase Cloud Music (including YRC word timing), Kuwo, Migu and Deezer, queried directly
 - Musixmatch, queried directly through its desktop web API
 - YouTube Music, queried directly through InnerTube
 - Apple Music's catalog lyrics endpoint (requires your own developer token)
@@ -121,7 +122,7 @@ This uses the same lyrics resolver as `/api/lyrics`. You can search with a title
 curl "https://lyrics.adi.rest/api/search?q=E85%20Don%20Toliver&prefer=word"
 ```
 
-Provider IDs include `lrclib`, `betterlyrics`, `unison`, `amll-ttml-db`, `lrc-red`, `lrcmux`, `spotify`, `kugou`, `netease`, `qqmusic`, `kuwo`, `migu`, `musixmatch`, `youtube-music`, `apple-music`, `lyricsovh` and `popcat`.
+Provider IDs include `lrclib`, `betterlyrics`, `unison`, `amll-ttml-db`, `lrc-red`, `lrcmux`, `megalobiz`, `spotify`, `kugou`, `netease`, `qqmusic`, `kuwo`, `migu`, `musixmatch`, `youtube-music`, `apple-music`, `lyricsovh` and `popcat`.
 
 ### Get song metadata
 
