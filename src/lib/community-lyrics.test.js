@@ -22,7 +22,7 @@ test("rejects XML that is not in the TTML namespace", () => {
 });
 
 test("rejects TTML without timed lyric content", () => {
-  const result = validateCommunityLyrics(validLrcRedTtml.replace('begin="0.040" end="3.000"', ""));
+  const result = validateCommunityLyrics(validLrcRedTtml.replace(/\\s+(?:begin|end|dur)="[^"]*"/g, ""));
   assert.equal(result.valid, false);
   assert.equal(result.message, "TTML must contain timed lyric paragraphs.");
 });
