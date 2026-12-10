@@ -1525,3 +1525,49 @@ am-lyrics {
     transition: none;
   }
 }
+
+
+.provider-diagnostics {
+  width: min(100%, 520px);
+  margin: 18px auto 0;
+  color: rgba(255,255,255,.78);
+  font-size: 11px;
+  text-align: left;
+}
+.provider-diagnostics summary {
+  width: fit-content;
+  margin: 0 auto;
+  color: rgba(255,255,255,.7);
+  cursor: pointer;
+  list-style-position: inside;
+}
+.provider-diagnostics ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 18px;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 12px;
+  background: rgba(0,0,0,.12);
+  list-style: none;
+}
+.provider-diagnostics li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.provider-diagnostics li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provider-diagnostics li > span:last-child {
+  color: rgba(255,255,255,.55);
+  text-align: right;
+}
+.provider-diagnostics li > .is-available { color: #9ee7bd; }
+@media (max-width: 520px) {
+  .provider-diagnostics ul { grid-template-columns: 1fr; }
+}

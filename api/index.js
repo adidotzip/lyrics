@@ -2,7 +2,7 @@ import { createClient } from "@libsql/client";
 import { createHmac } from "node:crypto";
 import { createAdditionalProviders } from "./direct-providers.js";
 
-const VERSION = "0.3.5";
+const VERSION = "0.3.6";
 const TIMEOUT_MS = 7000;
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
@@ -311,7 +311,8 @@ async function getSpotifyCredentials(forceRefresh = false) {
   ]);
   const accessToken = firstString(access?.accessToken);
   const clientToken = firstString(client?.granted_token?.token);
-  if (!accessToken || !clientToken) return { accessToken:null, clientToken:null, expiresAt:0, fromEnvironment:false };
+  if (!accessToken) throw new Error("Spotify access-token endpoint returned no accessToken");
+  if (!clientToken) throw new Error("Spotify client-token endpoint returned no token");
   const expiry = Number(access?.accessTokenExpirationTimestampMs) || Date.now()+45*60*1000;
   spotifyCredentialCache = { accessToken, clientToken, expiresAt:Math.min(expiry,Date.now()+50*60*1000), fromEnvironment:false };
   return spotifyCredentialCache;
@@ -419,8 +420,8 @@ const providers = [
     const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
     if (!query) return [];
     let credentials;
-    try { credentials = await getSpotifyCredentials(); } catch { return []; }
-    if (!credentials?.accessToken || !credentials?.clientToken) return [];
+    try { credentials = await getSpotifyCredentials(); } catch (error) { throw error; }
+    if (!credentials?.accessToken || !credentials?.clientToken) throw new Error("Spotify Web Player credentials unavailable");
 
     const searchSpotify = token => request("https://api-partner.spotify.com/pathfinder/v2/query", {
       method: "POST",
@@ -441,36 +442,38 @@ const providers = [
     let search;
     try { search = await searchSpotify(credentials.accessToken); }
     catch (error) {
-      if (error.status !== 401 || credentials.fromEnvironment) return [];
+      if (error.status === 404) return [];
+      if (error.status !== 401 || credentials.fromEnvironment) throw error;
       spotifyCredentialCache = null;
       try {
         credentials = await getSpotifyCredentials(true);
-        if (!credentials.accessToken || !credentials.clientToken) return [];
+        if (!credentials.accessToken || !credentials.clientToken) throw new Error("Spotify Web Player credentials unavailable");
         search = await searchSpotify(credentials.accessToken);
-      } catch { return []; }
+      } catch (error) { throw error; }
     }
     const track = search?.data?.searchV2?.tracksV2?.items?.[0]?.item?.data;
     const trackId = firstString(track?.id, track?.uri?.split(":").pop());
     if (!trackId) return [];
 
     let lyricData;
-    const lyricsUrl = `https://spclient.wg.spotify.com/color-lyrics/v2/track/${encodeURIComponent(trackId)}?format=json&vnext=true`;
+    const lyricsUrl = `https://spclient.wg.spotify.com/color-lyrics/v2/track/${encodeURIComponent(trackId)}?format=json&market=from_token&vocalRemoval=false`;
     try {
       lyricData = await request(lyricsUrl, { headers: {
         origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
         authorization: `Bearer ${credentials.accessToken}`, "app-platform": "WebPlayer"
       }});
     } catch (error) {
-      if (error.status !== 401 || credentials.fromEnvironment) return [];
+      if (error.status === 404) return [];
+      if (error.status !== 401 || credentials.fromEnvironment) throw error;
       spotifyCredentialCache = null;
       try {
         credentials = await getSpotifyCredentials(true);
-        if (!credentials.accessToken || !credentials.clientToken) return [];
+        if (!credentials.accessToken || !credentials.clientToken) throw new Error("Spotify Web Player credentials unavailable");
         lyricData = await request(lyricsUrl, { headers: {
           origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
           authorization: `Bearer ${credentials.accessToken}`, "app-platform": "WebPlayer"
         }});
-      } catch { return []; }
+      } catch (error) { throw error; }
     }
 
     const rawLines = Array.isArray(lyricData?.lyrics?.lines) ? lyricData.lyrics.lines : [];
@@ -1202,7 +1205,7 @@ async function handle(req) {
   if (!["word", "line", "plain", "best"].includes(prefer))
     return json({ error: "invalid_prefer", message: "prefer must be word, line, plain, or best." }, 400);
   const selected = providers.filter(p => !provider || p.id === provider)
-    .filter(p => provider || (prefer === "line" ? p.id === "lrclib" : !p.fallbackOnly));
+    .filter(p => provider || !p.fallbackOnly);
   if (provider && !selected.length) return json({ error: "unknown_provider", providers: providers.map(p => p.id) }, 400);
   const input = { track, artist, album, duration, isrc, query };
   if (["/api/metadata", "/metadata"].includes(url.pathname)) {
@@ -1268,7 +1271,8 @@ async function handle(req) {
       api: "Adi Lyrics", version: VERSION,
       preference: prefer, found: true, count: 1,
       lyrics: selectedCached, best: selectedCached,
-      sources: cached.provider ? [cached.provider] : []
+      sources: cached.provider ? [cached.provider] : [],
+      providerStatuses: cached.provider ? [{ provider: cached.provider, ok: true, count: 1, matchedCount: 1, status: "cached" }] : []
     });
   }
 
@@ -1279,7 +1283,8 @@ async function handle(req) {
   let statuses = settled.map((r, i) => r.status === "fulfilled"
     ? { provider: selected[i].id, ok: true, count: r.value.count }
     : { provider: selected[i].id, ok: false,
-        error: r.reason?.name === "AbortError" ? "timeout" : r.reason?.status === 429 ? "rate_limited" : "unavailable",
+        error: r.reason?.name === "AbortError" ? "timeout" : r.reason?.status === 429 ? "rate_limited" : r.reason?.status === 404 ? "not_found" : "unavailable",
+        detail: String(r.reason?.message || "Provider request failed").slice(0, 120),
         retryAfter: r.reason?.retryAfter || null });
   let results = dedupe(settled.flatMap(r => r.status === "fulfilled" ? r.value.results : []));
   results = results.map(result => ({ ...result, matchScore: titleArtistScore(result, input) }));
@@ -1294,10 +1299,26 @@ async function handle(req) {
     }
     if (track && artist) results = results.filter(result => isPlausibleLyricsMatch(result, input));
   }
-  // Enforce format availability before choosing the winner. Otherwise a higher-ranked
-  // plain-only result can hide a valid line-synced LRCLIB result.
+  // Keep provider matching separate from format projection so diagnostics can
+  // distinguish "no lyrics" from "lyrics exist, but not in this requested format".
+  const matchingCounts = new Map();
+  for (const result of results) matchingCounts.set(result.provider, (matchingCounts.get(result.provider) || 0) + 1);
+
+  // All providers are queried regardless of the requested output format.
   if (prefer === "line") results = results.filter(result => Boolean(result.syncedLyrics));
   if (prefer === "plain") results = results.filter(result => Boolean(result.plainLyrics || result.ttml));
+
+  const eligibleCounts = new Map();
+  for (const result of results) eligibleCounts.set(result.provider, (eligibleCounts.get(result.provider) || 0) + 1);
+  const providerStatuses = statuses.map(status => {
+    const matchedCount = matchingCounts.get(status.provider) || 0;
+    const eligibleCount = eligibleCounts.get(status.provider) || 0;
+    const state = !status.ok ? status.error :
+      eligibleCount > 0 ? "available" :
+      matchedCount > 0 ? "format_unavailable" :
+      status.count > 0 ? "no_match" : "no_lyrics";
+    return { ...status, matchedCount, eligibleCount, status: state };
+  });
 
   const preferenceBonus = result => prefer === "best" ? 0 :
     prefer === "word" ? (result.syncLevel === "word" ? 2.5 : result.syncLevel === "line" ? 0.5 : 0) :
@@ -1339,7 +1360,8 @@ async function handle(req) {
     count: selectedLyrics ? 1 : 0,
     lyrics: selectedLyrics,
     best: selectedLyrics,
-    sources
+    sources,
+    providerStatuses
   });
 }
 

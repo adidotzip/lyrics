@@ -114,12 +114,24 @@ const lyricsSourceLabels = {
   "vgjr-tidal": "Tidal",
   "vgjr-deezer": "Deezer",
   popcat: "Popcat",
+  spotify: "Spotify",
+  netease: "NetEase",
+  qqmusic: "QQ Music",
+  kugou: "KuGou",
+  kuwo: "Kuwo",
+  migu: "Migu",
+  musixmatch: "Musixmatch",
+  "youtube-music": "YouTube Music",
+  "apple-music": "Apple Music",
+  deezer: "Deezer",
+  lyricsovh: "Lyrics.ovh",
   "lrc-red": "LRCRED",
   lrcmux: "LRCMUX"
 };
 function lyricsSourceLabel(source) {
   return lyricsSourceLabels[source] || source.replace(/[-_]/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
 }
+
 
 function LyricsSourcePicker({ sources, selectedSource, onSelect }) {
   const visibleSources = [...new Set(sources.filter(source => typeof source === "string" && source))];
@@ -779,6 +791,7 @@ function App() {
   const [playbackControlHost, setPlaybackControlHost] = useState(null);
   const [lyrics, setLyrics] = useState(null);
   const [lyricsSources, setLyricsSources] = useState([]);
+  const [lyricsProviderStatuses, setLyricsProviderStatuses] = useState([]);
   const [lyricsSource, setLyricsSource] = useState("");
   const [lyricsBusy, setLyricsBusy] = useState(false);
   const [lyricsError, setLyricsError] = useState("");
@@ -1115,10 +1128,12 @@ function App() {
     lyricsAbort.current = controller;
     setLyricsSource(provider);
     setLyrics(null);
+    setLyricsProviderStatuses([]);
     setLyricsError("");
     setLyricsBusy(true);
     try {
       const data = await getLyrics(normalized, controller.signal, provider, prefer);
+      setLyricsProviderStatuses(Array.isArray(data?.providerStatuses) ? data.providerStatuses : []);
       const match = readLyricsPayload(data);
       setLyrics(match);
       setLyricsSource(match?.provider || provider);
@@ -1148,6 +1163,7 @@ function App() {
     setQuery("");
     setSelectedSong(normalized);
     setLyricsSources([]);
+    setLyricsProviderStatuses([]);
     setPage("lyrics");
     if (updateUrl) {
       window.history.pushState({ page: "lyrics" }, "", songPath(normalized));
