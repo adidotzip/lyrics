@@ -1202,7 +1202,7 @@ async function handle(req) {
   if (!["word", "line", "plain", "best"].includes(prefer))
     return json({ error: "invalid_prefer", message: "prefer must be word, line, plain, or best." }, 400);
   const selected = providers.filter(p => !provider || p.id === provider)
-    .filter(p => provider || (prefer === "line" ? p.id === "lrclib" : !p.fallbackOnly));
+    .filter(p => provider || !p.fallbackOnly);
   if (provider && !selected.length) return json({ error: "unknown_provider", providers: providers.map(p => p.id) }, 400);
   const input = { track, artist, album, duration, isrc, query };
   if (["/api/metadata", "/metadata"].includes(url.pathname)) {
@@ -1268,7 +1268,8 @@ async function handle(req) {
       api: "Adi Lyrics", version: VERSION,
       preference: prefer, found: true, count: 1,
       lyrics: selectedCached, best: selectedCached,
-      sources: cached.provider ? [cached.provider] : []
+      sources: cached.provider ? [cached.provider] : [],
+      providerStatuses: cached.provider ? [{ provider: cached.provider, ok: true, count: 1, matchedCount: 1, status: "cached" }] : []
     });
   }
 
@@ -1294,10 +1295,26 @@ async function handle(req) {
     }
     if (track && artist) results = results.filter(result => isPlausibleLyricsMatch(result, input));
   }
-  // Enforce format availability before choosing the winner. Otherwise a higher-ranked
-  // plain-only result can hide a valid line-synced LRCLIB result.
+  // Keep provider matching separate from format projection so diagnostics can
+  // distinguish "no lyrics" from "lyrics exist, but not in this requested format".
+  const matchingCounts = new Map();
+  for (const result of results) matchingCounts.set(result.provider, (matchingCounts.get(result.provider) || 0) + 1);
+
+  // All providers are queried regardless of the requested output format.
   if (prefer === "line") results = results.filter(result => Boolean(result.syncedLyrics));
   if (prefer === "plain") results = results.filter(result => Boolean(result.plainLyrics || result.ttml));
+
+  const eligibleCounts = new Map();
+  for (const result of results) eligibleCounts.set(result.provider, (eligibleCounts.get(result.provider) || 0) + 1);
+  const providerStatuses = statuses.map(status => {
+    const matchedCount = matchingCounts.get(status.provider) || 0;
+    const eligibleCount = eligibleCounts.get(status.provider) || 0;
+    const state = !status.ok ? status.error :
+      eligibleCount > 0 ? "available" :
+      matchedCount > 0 ? "format_unavailable" :
+      status.count > 0 ? "no_match" : "no_lyrics";
+    return { ...status, matchedCount, eligibleCount, status: state };
+  });
 
   const preferenceBonus = result => prefer === "best" ? 0 :
     prefer === "word" ? (result.syncLevel === "word" ? 2.5 : result.syncLevel === "line" ? 0.5 : 0) :
@@ -1339,7 +1356,8 @@ async function handle(req) {
     count: selectedLyrics ? 1 : 0,
     lyrics: selectedLyrics,
     best: selectedLyrics,
-    sources
+    sources,
+    providerStatuses
   });
 }
 
