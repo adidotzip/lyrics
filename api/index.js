@@ -419,7 +419,7 @@ const providers = [
     const query = [input.track, input.artist].filter(Boolean).join(" ") || input.query;
     if (!query) return [];
     let credentials;
-    try { credentials = await getSpotifyCredentials(); } catch { return []; }
+    try { credentials = await getSpotifyCredentials(); } catch (error) { throw error; }
     if (!credentials?.accessToken || !credentials?.clientToken) throw new Error("Spotify Web Player credentials unavailable");
 
     const searchSpotify = token => request("https://api-partner.spotify.com/pathfinder/v2/query", {
@@ -467,7 +467,7 @@ const providers = [
       spotifyCredentialCache = null;
       try {
         credentials = await getSpotifyCredentials(true);
-        if (!credentials.accessToken || !credentials.clientToken) return [];
+        if (!credentials.accessToken || !credentials.clientToken) throw new Error("Spotify Web Player credentials unavailable");
         lyricData = await request(lyricsUrl, { headers: {
           origin: "https://open.spotify.com", referer: "https://open.spotify.com/",
           authorization: `Bearer ${credentials.accessToken}`, "app-platform": "WebPlayer"
