@@ -624,10 +624,16 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
           <LyricsSourcePicker
             sources={sources}
             selectedSource={selectedSource}
-            onSelect={source => onSourceSelect(
-              source,
-              mode === "plain" ? "plain" : mode === "line" || lyrics.syncLevel === "line" ? "line" : "word"
-            )}
+            onSelect={source => {
+              // Selecting the active source again should not restart an identical
+              // request. This also prevents rapid double-clicks from aborting a
+              // successful source lookup and replacing it with an empty result.
+              if (source === selectedSource) return;
+              onSourceSelect(
+                source,
+                mode === "plain" ? "plain" : mode === "line" || lyrics.syncLevel === "line" ? "line" : "word"
+              );
+            }}
           />
         </div>
       </div>
