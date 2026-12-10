@@ -133,39 +133,6 @@ function lyricsSourceLabel(source) {
 }
 
 
-function ProviderDiagnostics({ statuses }) {
-  if (!Array.isArray(statuses) || statuses.length === 0) return null;
-  const statusLabel = status => {
-    if (status.status === "available") return "Lyrics found";
-    if (status.status === "cached") return "Cached result";
-    if (status.status === "format_unavailable") return "Lyrics found, but not in this format";
-    if (status.status === "no_match") return "Results did not match this track";
-    if (status.status === "no_lyrics") return "No lyrics returned";
-    if (status.status === "timeout") return "Timed out";
-    if (status.status === "rate_limited") return "Rate limited";
-    if (status.status === "unavailable") return "Provider unavailable";
-    if (status.status === "not_found") return "No lyrics available";
-    if (status.status === "not_found") return "No lyrics available";
-    return status.status || "Unknown";
-  };
-  const available = statuses.filter(status => status.status === "available" || status.status === "cached").length;
-  return (
-    <details className="provider-diagnostics">
-      <summary>Provider checks · {available}/{statuses.length} returned lyrics</summary>
-      <ul>
-        {statuses.map(status => (
-          <li key={status.provider}>
-            <span>{lyricsSourceLabel(status.provider)}</span>
-            <span className={status.status === "available" || status.status === "cached" ? "is-available" : ""}>
-              {statusLabel(status)}{status.detail ? ` · ${status.detail}` : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 function LyricsSourcePicker({ sources, selectedSource, onSelect }) {
   const visibleSources = [...new Set(sources.filter(source => typeof source === "string" && source))];
   return (
@@ -1672,7 +1639,6 @@ function App() {
                       />
                     </motion.div>
                   )}
-                  {!lyricsBusy && <ProviderDiagnostics statuses={lyricsProviderStatuses} />}
                 </motion.section>
               </div>
             </motion.section>
