@@ -75,3 +75,49 @@ test("NetEase lyrics are fetched directly and normalized", async () => {
     assert.match(payload.lyrics.syncedLyrics, /\[00:01.00\]First line/);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test("line preference still queries every provider and returns diagnostics", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({}), {
+    status: 200, headers: { "content-type": "application/json" }
+  });
+  const response = makeResponse();
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=Diagnostic%20Track&artist=Diagnostic%20Artist&prefer=line" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.ok(payload.providerStatuses.some(item => item.provider === "spotify"));
+    assert.ok(payload.providerStatuses.some(item => item.provider === "netease"));
+    assert.ok(payload.providerStatuses.some(item => item.provider === "qqmusic"));
+    assert.ok(payload.providerStatuses.every(item => typeof item.status === "string"));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("NetEase v1 word lyrics are normalized as word-synced lyrics", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    if (target.hostname === "music.163.com" && target.pathname.endsWith("/api/search/pc")) {
+      return new Response(JSON.stringify({ result: { songs: [{
+        id: 654, name: "NetEase Words", artists: [{ name: "NetEase Artist" }],
+        album: { name: "NetEase Album" }, duration: 180000
+      }] } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "music.163.com" && target.pathname.endsWith("/api/song/lyric/v1")) {
+      return new Response(JSON.stringify({ yrc: { lyric:
+        "[1000,2000](1000,500,0)Hello (1500,500,0)world"
+      } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (target.hostname === "itunes.apple.com") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    throw new Error("Unexpected request: " + target.href);
+  };
+  const response = makeResponse();
+  try {
+    await handler({ method: "GET", url: "/api/lyrics?track=NetEase%20Words&artist=NetEase%20Artist&provider=netease&prefer=word" }, response);
+    const payload = JSON.parse(response.body);
+    assert.equal(payload.found, true);
+    assert.equal(payload.lyrics.provider, "netease");
+    assert.equal(payload.lyrics.syncLevel, "word");
+    assert.equal(payload.lyrics.syncLyrics[0].words, "Hello world");
+  } finally { globalThis.fetch = originalFetch; }
+});
