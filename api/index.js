@@ -311,7 +311,8 @@ async function getSpotifyCredentials(forceRefresh = false) {
   ]);
   const accessToken = firstString(access?.accessToken);
   const clientToken = firstString(client?.granted_token?.token);
-  if (!accessToken || !clientToken) return { accessToken:null, clientToken:null, expiresAt:0, fromEnvironment:false };
+  if (!accessToken) throw new Error("Spotify access-token endpoint returned no accessToken");
+  if (!clientToken) throw new Error("Spotify client-token endpoint returned no token");
   const expiry = Number(access?.accessTokenExpirationTimestampMs) || Date.now()+45*60*1000;
   spotifyCredentialCache = { accessToken, clientToken, expiresAt:Math.min(expiry,Date.now()+50*60*1000), fromEnvironment:false };
   return spotifyCredentialCache;
@@ -1283,6 +1284,7 @@ async function handle(req) {
     ? { provider: selected[i].id, ok: true, count: r.value.count }
     : { provider: selected[i].id, ok: false,
         error: r.reason?.name === "AbortError" ? "timeout" : r.reason?.status === 429 ? "rate_limited" : r.reason?.status === 404 ? "not_found" : "unavailable",
+        detail: String(r.reason?.message || "Provider request failed").slice(0, 120),
         retryAfter: r.reason?.retryAfter || null });
   let results = dedupe(settled.flatMap(r => r.status === "fulfilled" ? r.value.results : []));
   results = results.map(result => ({ ...result, matchScore: titleArtistScore(result, input) }));
