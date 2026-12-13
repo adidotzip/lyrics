@@ -1913,3 +1913,22 @@ am-lyrics {
   }
 }
 
+/* Song result cards stay visually still on hover; interaction remains clickable. */
+@media (hover: hover) and (pointer: fine) {
+  .song-row:hover,
+  .song-row:focus-visible {
+    translate: 0 0;
+    scale: 1;
+    border-color: transparent;
+    box-shadow: none;
+    background: transparent;
+  }
+}
+.song-row {
+  transition: none;
+}
+.song-row:active {
+  scale: .992;
+  translate: 0 0;
+}
+
