@@ -70,9 +70,9 @@ test("Discord OAuth verifies state, creates an HttpOnly session, and allows anon
       assert.equal(String(url), "https://discord.com/api/users/@me");
       assert.equal(options.headers.authorization, "Bearer mock-access-token");
       return new Response(JSON.stringify({
-        id: "123456789012345678",
-        username: "verified-user",
-        global_name: "Verified Contributor"
+        id: "1165042827928019005",
+        username: "adidotzip",
+        global_name: "Adi"
       }), { status: 200 });
     };
 
@@ -93,7 +93,7 @@ test("Discord OAuth verifies state, creates an HttpOnly session, and allows anon
     assert.deepEqual(JSON.parse(session.body), {
       configured: true,
       authenticated: true,
-      user: { displayName: "Verified Contributor", username: "verifieduser", verified: true }
+      user: { displayName: "Adi", username: "adi", verified: true }
     });
     assert.equal(session.headers["cache-control"], "no-store");
   } finally {
