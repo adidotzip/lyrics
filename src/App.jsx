@@ -1487,7 +1487,7 @@ function App() {
           {page === "lyrics" && selectedSong && (
             <motion.section key="lyrics" className="lyrics-view" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }} transition={transition}>
               <GlassButton size="sm" className="back-link lyrics-back" type="button" onClick={goBackToResults} icon={<AppIcon name="arrow_back" size={14} />} iconPosition="start">{returnPage === "search" ? "Back to results" : "Discover"}</GlassButton>
-              <div className="lyrics-layout">
+              <div className={`lyrics-layout${!lyricsBusy && !lyrics ? " lyrics-layout-empty" : ""}`}>
                 <aside className="song-aside">
                   <div className="cover-shadow"><DynamicArtwork song={selectedSong} className="cover-art" size={800} animatedUrl={prefersReducedMotion ? "" : dynamicArtworkUrl} /></div>
                   <div className="song-details">
@@ -1529,12 +1529,12 @@ function App() {
                       <p>{lyricsError || "Be the first to add lyrics for this song."}</p>
                       <div className="lyrics-empty-actions">
                         {lyricsError && (
-                          <GlassButton size="sm" type="button" onClick={() => loadLyrics(selectedSong, lyricsSource)} icon={<AppIcon name="arrow_outward" size={14} />} iconPosition="end">
+                          <GlassButton className="lyrics-empty-retry" size="sm" type="button" onClick={() => loadLyrics(selectedSong, lyricsSource)} icon={<AppIcon name="arrow_outward" size={14} />} iconPosition="end">
                             Try again
                           </GlassButton>
                         )}
                         <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
-                          <GlassDialogTrigger size="sm">Submit lyrics</GlassDialogTrigger>
+                          <GlassDialogTrigger className="lyrics-empty-submit" size="sm">Add community lyrics</GlassDialogTrigger>
                           <GlassDialogContent className="community-lyrics-dialog">
                             <div className="community-lyrics-dialog-scroll">
                               <div className="community-lyrics-heading">
