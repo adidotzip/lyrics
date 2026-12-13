@@ -484,13 +484,6 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, onC
         padding-bottom: clamp(24px, 12vh, 96px) !important;
       }
     `;
-    if (CSS.supports("-moz-appearance", "none")) {
-      style.textContent += `
-        .lyrics-line[data-lyric-viewport="near"] .char-motion {
-          will-change: auto !important;
-        }
-      `;
-    }
     shadowRoot.append(style);
   }, [activeTtml]);
 
@@ -521,9 +514,13 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, onC
       lastTick = now;
       playheadRef.current = next;
       updateScrubber(next);
+      // Drive the lyrics renderer on every animation frame. Throttle only the
+      // React clock display, not the actual lyric timeline.
+      if (lyricsElement.current && mode !== "plain") {
+        lyricsElement.current.currentTime = next;
+      }
       if (now - lastUiUpdate >= updateInterval || next >= duration) {
         setCurrentTime(next);
-        if (lyricsElement.current && mode !== "plain") lyricsElement.current.currentTime = next;
         lastUiUpdate = now;
       }
       if (next >= duration) {
