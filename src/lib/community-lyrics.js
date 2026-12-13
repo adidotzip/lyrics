@@ -499,8 +499,9 @@ function walkTtml(element, zone, state, para) {
   if (local === "p" && zone === "body") {
     if (para) throw new TtmlError("TTML paragraphs cannot be nested.");
     if (timed) state.hasTimedLines = true;
-    const paragraph = { text: "", begin: element.attrs.begin ?? null };
+    const paragraph = { text: "", begin: element.attrs.begin ?? null, timedSpans: 0 };
     walkTtmlChildren(element, childZone, state, paragraph);
+    if (paragraph.timedSpans > 1) state.hasTimedWords = true;
     paragraph.text = paragraph.text
       .split("\n")
       .map(line => line.replace(/ {2,}/g, " ").trim())
@@ -509,7 +510,9 @@ function walkTtml(element, zone, state, para) {
     state.paragraphs.push(paragraph);
     return;
   }
-  if (local === "span" && zone === "body" && timed) state.hasTimedWords = true;
+  // A single timed span can wrap an entire line. Treat TTML as word-synced
+  // only when a paragraph contains multiple independently timed spans.
+  if (local === "span" && zone === "body" && timed && para) para.timedSpans += 1;
 
   walkTtmlChildren(element, childZone, state, childPara);
 }
