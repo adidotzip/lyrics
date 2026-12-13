@@ -427,7 +427,7 @@ export default async function handler(req, res) {
     const trackId = String(body.trackId || "").trim();
     const durationValue = Number(body.duration);
     const duration = Number.isFinite(durationValue) && durationValue > 0 && durationValue <= 86400 ? durationValue : null;
-    const contributorName = session?.username || "";
+    let contributorName = session?.username || "";
     const validation = validateCommunityLyrics(body.lyrics);
     const safeMetadata = value => value.length > 0 && value.length <= 200 &&
       !/[<>\u0000-\u001F\u007F]/.test(value) && !/\b(?:https?|ftp|file|data|javascript|mailto):|\bwww\./i.test(value);
@@ -449,7 +449,8 @@ export default async function handler(req, res) {
       if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." }, { "cache-control": "no-store" });
       await ensureSchema(db);
       await ensureCommunitySchema(db);
-      if (session) await getOrCreateCommunityUser(db, session.id, session.displayName);
+      const communityUser = session ? await getOrCreateCommunityUser(db, session.id, session.displayName) : null;
+      contributorName = communityUser?.username || contributorName;
       const id = trackId || [track, artist, album].map(normalized).join("|");
       await db.execute({
         sql: `INSERT INTO community_lyrics (id, track_id, track, artist, album, duration, plain_lyrics, source, contributor_name, contributor_user_id, contributor_verified)
