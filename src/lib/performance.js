@@ -1,16 +1,13 @@
 const FIREFOX_BASED_UA = /Firefox|FxiOS|Waterfox|LibreWolf|PaleMoon|Basilisk|Floorp|Zen/i;
 
-function supportsGlassRendering() {
-  if (typeof document === "undefined" || typeof CSS === "undefined") return true;
-  const supportsBackdrop = CSS.supports("backdrop-filter", "blur(1px)") ||
-    CSS.supports("-webkit-backdrop-filter", "blur(1px)");
-  if (!supportsBackdrop) return false;
-
+function hasWebGL2() {
+  if (typeof document === "undefined") return true;
   try {
     const canvas = document.createElement("canvas");
     const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true });
-    gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    return Boolean(gl);
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -39,17 +36,22 @@ export function getDevicePerformanceProfile() {
   const dataConstrained = Boolean(connection?.saveData) ||
     /^(slow-2g|2g|3g)$/.test(connection?.effectiveType || "");
   const firefoxBased = isFirefoxBasedBrowser();
-  const limitedHardware = (cores > 0 && cores <= 4) || (memory > 0 && memory <= 4);
-  const glassUnsupported = !supportsGlassRendering();
-  const lowPerformance = dataConstrained || limitedHardware || glassUnsupported;
+
+  // Missing hardware information is unknown, not evidence of a weak device.
+  // Only disable the GPU glass renderer for clearly entry-level hardware.
+  const limitedHardware = (cores > 0 && cores <= 2) || (memory > 0 && memory <= 2);
+  const webglUnavailable = !hasWebGL2();
+  const lowPerformance = limitedHardware;
+  const glassDisabled = limitedHardware || webglUnavailable;
   const highPerformance = !lowPerformance && cores >= 8 && memory >= 8;
 
   return {
     lowPerformance,
+    glassDisabled,
     firefoxBased,
-    reason: glassUnsupported ? "unsupported-rendering" : dataConstrained ? "data-saver" : limitedHardware ? "limited-hardware" : "full",
-    animateBackdrop: !lowPerformance,
-    blurPasses: lowPerformance ? 0 : highPerformance ? 6 : 4,
+    reason: webglUnavailable ? "webgl-unavailable" : limitedHardware ? "limited-hardware" : dataConstrained ? "data-saver" : "full",
+    animateBackdrop: !lowPerformance && !dataConstrained,
+    blurPasses: lowPerformance || dataConstrained ? 0 : highPerformance ? 6 : 4,
     lyricsUpdateInterval: lowPerformance ? 250 : highPerformance ? 100 : 150
   };
 }
@@ -58,7 +60,7 @@ export function applyPerformanceMode() {
   if (typeof document === "undefined") return getDevicePerformanceProfile();
   const profile = getDevicePerformanceProfile();
   const root = document.documentElement;
-  root.dataset.glassMode = profile.lowPerformance ? "off" : "on";
+  root.dataset.glassMode = profile.glassDisabled ? "off" : "on";
   root.dataset.performanceMode = profile.lowPerformance ? "reduced" : "full";
   root.dataset.performanceReason = profile.reason;
   return profile;
