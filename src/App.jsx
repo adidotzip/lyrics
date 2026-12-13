@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createPortal, flushSync } from "react-dom";
 import Kawarp from "@kawarp/react";
-import { GlassButton, GlassTabs } from "@/components/liquid-glass";
+import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription,
   GlassDialogFooter, GlassDialogTitle, GlassDialogTrigger
@@ -1572,6 +1572,7 @@ function App() {
                           <div className="community-lyrics-icon"><AppIcon name="lyrics" size={21} /></div>
                           <div>
                             <GlassDialogTitle>Add lyrics</GlassDialogTitle>
+                            <GlassDialogDescription>Contribute lyrics for this track. We’ll check the format before saving.</GlassDialogDescription>
                           </div>
                         </div>
                         <div className="community-lyrics-track">
@@ -1640,15 +1641,18 @@ function App() {
                                 : "AUTO"}
                             </span>
                           </div>
-                          <textarea
-                            id="community-lyrics"
-                            value={contributionLyrics}
-                            onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
-                            placeholder="Paste lyrics here…"
-                            rows={6}
-                            aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
-                            required
-                          />
+                          <GlassCard className="community-lyrics-input-glass relative w-full rounded-[18px]">
+                            <textarea
+                              id="community-lyrics"
+                              className="community-lyrics-textarea"
+                              value={contributionLyrics}
+                              onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
+                              placeholder="Paste lyrics here…"
+                              rows={6}
+                              aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
+                              required
+                            />
+                          </GlassCard>
                           <div className="community-lyrics-meta">
                             <span>{contributionLyrics.length.toLocaleString()} characters</span>
                           </div>
@@ -1656,13 +1660,17 @@ function App() {
                           {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
                           <GlassDialogFooter className="community-lyrics-footer">
                             <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
-                            <button
+                            <GlassButton
                               className="community-lyrics-submit"
+                              material="tinted"
+                              size="md"
                               type="submit"
                               disabled={contributionBusy || !contributionValidation.valid}
+                              icon={<AppIcon name="check" size={14} />}
+                              iconPosition="start"
                             >
                               {contributionBusy ? "Saving…" : "Submit lyrics"}
-                            </button>
+                            </GlassButton>
                           </GlassDialogFooter>
                         </form>
                       </div>
