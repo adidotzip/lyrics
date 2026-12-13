@@ -1535,108 +1535,7 @@ function App() {
                             Try again
                           </GlassButton>
                         )}
-                        <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
-                          <GlassDialogTrigger className="lyrics-empty-submit" size="sm">Add community lyrics</GlassDialogTrigger>
-                          <GlassDialogContent className="community-lyrics-dialog">
-                            <div className="community-lyrics-dialog-scroll">
-                              <div className="community-lyrics-heading">
-                                <div className="community-lyrics-icon"><AppIcon name="lyrics" size={21} /></div>
-                                <div>
-                                  <GlassDialogTitle>Add lyrics</GlassDialogTitle>
-                                </div>
-                              </div>
-                              <div className="community-lyrics-track">
-                                <Artwork song={selectedSong} size={120} />
-                                <div>
-                                  <strong>{selectedSong.trackName}</strong>
-                                  <span>{selectedSong.artistName}</span>
-                                </div>
-                              </div>
-                              <form onSubmit={submitLyrics} className="community-lyrics-form">
-                                <div className="community-lyrics-contributor">
-                                  <div className="community-lyrics-contributor-info">
-                                    {discordAuth.user ? (
-                                      <>
-                                        <span className="community-lyrics-eyebrow">YOUR CONTRIBUTOR ID</span>
-                                        <strong className="community-lyrics-permanent-name">@{discordAuth.user.username}</strong>
-                                        <p>Your permanent Adi Lyrics username. It stays the same across submissions.</p>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <span className="community-lyrics-eyebrow">CONTRIBUTOR</span>
-                                        <p>{discordAuth.loading
-                                          ? "Checking your Discord sign-in…"
-                                          : discordAuthMessage || (discordAuth.configured
-                                            ? "Sign in with Discord to claim a permanent username and verified contributor badge."
-                                            : "Discord sign-in is unavailable. You can still submit anonymously.")}</p>
-                                      </>
-                                    )}
-                                  </div>
-                                  {discordAuth.user ? (
-                                    <div className="community-lyrics-account">
-                                      <span className="community-lyrics-verified">
-                                        <AppIcon name="verified" size={14} />
-                                        Verified contributor
-                                      </span>
-                                      <GlassButton
-                                        className="community-lyrics-auth-button"
-                                        size="sm"
-                                        type="button"
-                                        onClick={handleDiscordSignOut}
-                                      >
-                                        Sign out
-                                      </GlassButton>
-                                    </div>
-                                  ) : (
-                                    <GlassButton
-                                      className="community-lyrics-auth-button"
-                                      size="sm"
-                                      type="button"
-                                      disabled={discordAuth.loading || !discordAuth.configured}
-                                      icon={<AppIcon name="login" size={14} />}
-                                      iconPosition="start"
-                                      onClick={beginDiscordSignIn}
-                                    >
-                                      Sign in with Discord
-                                    </GlassButton>
-                                  )}
-                                </div>
-                                <div className="community-lyrics-field-heading">
-                                  <label htmlFor="community-lyrics">Lyrics</label>
-                                  <span className={`community-lyrics-format${contributionLyrics.trim() && contributionValidation.valid ? " is-detected" : ""}`}>
-                                    {contributionLyrics.trim() && contributionValidation.valid
-                                      ? `DETECTED · ${contributionValidation.format === "plain" ? "PLAIN TEXT" : contributionValidation.format.toUpperCase()}`
-                                      : "AUTO"}
-                                  </span>
-                                </div>
-                                <textarea
-                                  id="community-lyrics"
-                                  value={contributionLyrics}
-                                  onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
-                                  placeholder="Paste lyrics here…"
-                                  rows={6}
-                                  aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
-                                  required
-                                />
-                                <div className="community-lyrics-meta">
-                                  <span>{contributionLyrics.length.toLocaleString()} characters</span>
-                                </div>
-                                {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
-                                {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
-                                <GlassDialogFooter className="community-lyrics-footer">
-                                  <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
-                                  <button
-                                    className="community-lyrics-submit"
-                                    type="submit"
-                                    disabled={contributionBusy || !contributionValidation.valid}
-                                  >
-                                    {contributionBusy ? "Saving…" : "Submit lyrics"}
-                                  </button>
-                                </GlassDialogFooter>
-                              </form>
-                            </div>
-                          </GlassDialogContent>
-                        </GlassDialog>
+                        <GlassButton className="lyrics-empty-submit" size="sm" type="button" onClick={() => setContributeOpen(true)} icon={<AppIcon name="add" size={14} />} iconPosition="start">Add community lyrics</GlassButton>
                       </div>
                     </div>
                   )}
@@ -1659,6 +1558,108 @@ function App() {
                       />
                     </motion.div>
                   )}
+                  <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
+                    <GlassDialogTrigger className="lyrics-empty-submit" size="sm">Add community lyrics</GlassDialogTrigger>
+                    <GlassDialogContent className="community-lyrics-dialog">
+                      <div className="community-lyrics-dialog-scroll">
+                        <div className="community-lyrics-heading">
+                          <div className="community-lyrics-icon"><AppIcon name="lyrics" size={21} /></div>
+                          <div>
+                            <GlassDialogTitle>Add lyrics</GlassDialogTitle>
+                          </div>
+                        </div>
+                        <div className="community-lyrics-track">
+                          <Artwork song={selectedSong} size={120} />
+                          <div>
+                            <strong>{selectedSong.trackName}</strong>
+                            <span>{selectedSong.artistName}</span>
+                          </div>
+                        </div>
+                        <form onSubmit={submitLyrics} className="community-lyrics-form">
+                          <div className="community-lyrics-contributor">
+                            <div className="community-lyrics-contributor-info">
+                              {discordAuth.user ? (
+                                <>
+                                  <span className="community-lyrics-eyebrow">YOUR CONTRIBUTOR ID</span>
+                                  <strong className="community-lyrics-permanent-name">@{discordAuth.user.username}</strong>
+                                  <p>Your permanent Adi Lyrics username. It stays the same across submissions.</p>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="community-lyrics-eyebrow">CONTRIBUTOR</span>
+                                  <p>{discordAuth.loading
+                                    ? "Checking your Discord sign-in…"
+                                    : discordAuthMessage || (discordAuth.configured
+                                      ? "Sign in with Discord to claim a permanent username and verified contributor badge."
+                                      : "Discord sign-in is unavailable. You can still submit anonymously.")}</p>
+                                </>
+                              )}
+                            </div>
+                            {discordAuth.user ? (
+                              <div className="community-lyrics-account">
+                                <span className="community-lyrics-verified">
+                                  <AppIcon name="verified" size={14} />
+                                  Verified contributor
+                                </span>
+                                <GlassButton
+                                  className="community-lyrics-auth-button"
+                                  size="sm"
+                                  type="button"
+                                  onClick={handleDiscordSignOut}
+                                >
+                                  Sign out
+                                </GlassButton>
+                              </div>
+                            ) : (
+                              <GlassButton
+                                className="community-lyrics-auth-button"
+                                size="sm"
+                                type="button"
+                                disabled={discordAuth.loading || !discordAuth.configured}
+                                icon={<AppIcon name="login" size={14} />}
+                                iconPosition="start"
+                                onClick={beginDiscordSignIn}
+                              >
+                                Sign in with Discord
+                              </GlassButton>
+                            )}
+                          </div>
+                          <div className="community-lyrics-field-heading">
+                            <label htmlFor="community-lyrics">Lyrics</label>
+                            <span className={`community-lyrics-format${contributionLyrics.trim() && contributionValidation.valid ? " is-detected" : ""}`}>
+                              {contributionLyrics.trim() && contributionValidation.valid
+                                ? `DETECTED · ${contributionValidation.format === "plain" ? "PLAIN TEXT" : contributionValidation.format.toUpperCase()}`
+                                : "AUTO"}
+                            </span>
+                          </div>
+                          <textarea
+                            id="community-lyrics"
+                            value={contributionLyrics}
+                            onChange={event => { setContributionLyrics(event.target.value); setContributionMessage(""); }}
+                            placeholder="Paste lyrics here…"
+                            rows={6}
+                            aria-invalid={Boolean(contributionLyrics.trim() && !contributionValidation.valid)}
+                            required
+                          />
+                          <div className="community-lyrics-meta">
+                            <span>{contributionLyrics.length.toLocaleString()} characters</span>
+                          </div>
+                          {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
+                          {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
+                          <GlassDialogFooter className="community-lyrics-footer">
+                            <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
+                            <button
+                              className="community-lyrics-submit"
+                              type="submit"
+                              disabled={contributionBusy || !contributionValidation.valid}
+                            >
+                              {contributionBusy ? "Saving…" : "Submit lyrics"}
+                            </button>
+                          </GlassDialogFooter>
+                        </form>
+                      </div>
+                    </GlassDialogContent>
+                  </GlassDialog>
                 </motion.section>
               </div>
             </motion.section>
