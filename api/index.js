@@ -91,18 +91,17 @@ function ttmlToText(ttml) {
 }
 function inferSyncLevel(ttml) {
   if (!ttml) return "none";
-  const timedSpan = /<(?:[\\w.-]+:)?span\\b[^>]*\\b(?:begin|end|dur)\\s*=/i;
-  const timedParagraph = /<(?:[\\w.-]+:)?p\\b[^>]*\\b(?:begin|end|dur)\\s*=/i;
-  const paragraphs = ttml.match(/<(?:[\\w.-]+:)?p\\b[^>]*>[\\s\\S]*?<\\/(?:[\\w.-]+:)?p\\s*>/gi) || [];
-  // A single timed span may simply wrap a complete line. Multiple independently
-  // timed spans inside one paragraph are the reliable signal for word sync.
-  if (paragraphs.some(paragraph => (paragraph.match(/<(?:[\\w.-]+:)?span\\b[^>]*\\b(?:begin|end|dur)\\s*=/gi) || []).length > 1)) {
-    return "word";
-  }
-  if (timedParagraph.test(ttml)) return "line";
-  if (timedSpan.test(ttml)) return "line";
+  const timedSpan = /<(?:[\w.-]+:)?span\b[^>]*\b(?:begin|end|dur)\s*=/i;
+  const timedParagraph = /<(?:[\w.-]+:)?p\b[^>]*\b(?:begin|end|dur)\s*=/i;
+  const paragraphs = ttml.match(/<(?:[\w.-]+:)?p\b[^>]*>[\s\S]*?<\/(?:[\w.-]+:)?p\s*>/gi) || [];
+  // Multiple independently timed spans inside one paragraph indicate word sync.
+  if (paragraphs.some(paragraph =>
+    (paragraph.match(/<(?:[\w.-]+:)?span\b[^>]*\b(?:begin|end|dur)\s*=/gi) || []).length > 1
+  )) return "word";
+  if (timedParagraph.test(ttml) || timedSpan.test(ttml)) return "line";
   return "none";
 }
+
 function syncArrayToLrc(lines) {
   if (!Array.isArray(lines)) return null;
   const output = [];
