@@ -93,7 +93,7 @@ test("Discord OAuth verifies state, creates an HttpOnly session, and allows anon
     assert.deepEqual(JSON.parse(session.body), {
       configured: true,
       authenticated: true,
-      user: { displayName: "Verified Contributor" }
+      user: { displayName: "Verified Contributor", username: "verifieduser", verified: true }
     });
     assert.equal(session.headers["cache-control"], "no-store");
   } finally {
