@@ -48,6 +48,19 @@ test("accepts BetterLyrics TTML metadata and word-level timing", () => {
   assert.match(result.plainLyrics, /\(hello\)/);
 });
 
+test("classifies a single timed span wrapping a complete line as line sync", () => {
+  const ttml = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:agent xml:id="v1"/></metadata></head><body><div><p begin="0:01.000" end="0:04.000"><span begin="0:01.000" end="0:04.000">This complete lyric line is one timed segment</span></p></div></body></tt>`;
+  const result = validateCommunityLyrics(ttml);
+  assert.equal(result.valid, true, result.message);
+  assert.equal(result.syncLevel, "line");
+});
+
+test("classifies multiple independently timed spans in a paragraph as word sync", () => {
+  const result = validateCommunityLyrics(validLrcRedTtml);
+  assert.equal(result.valid, true, result.message);
+  assert.equal(result.syncLevel, "word");
+});
+
 test("does not allow unqualified HTML meta in TTML metadata", () => {
   const unsafe = validBetterLyricsTtml.replaceAll("composer:meta", "meta");
   const result = validateCommunityLyrics(unsafe);
