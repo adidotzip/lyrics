@@ -1608,9 +1608,11 @@ function App() {
                                   Verified contributor
                                 </span>
                                 <GlassButton
-                                  className="community-lyrics-auth-button"
+                                  className="community-lyrics-auth-button community-lyrics-signout"
                                   size="sm"
                                   type="button"
+                                  icon={<AppIcon name="logout" size={13} />}
+                                  iconPosition="start"
                                   onClick={handleDiscordSignOut}
                                 >
                                   Sign out
