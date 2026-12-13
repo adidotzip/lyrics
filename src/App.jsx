@@ -1589,7 +1589,7 @@ function App() {
                                 <>
                                   <span className="community-lyrics-eyebrow">YOUR CONTRIBUTOR ID</span>
                                   <strong className="community-lyrics-permanent-name">@{discordAuth.user.username}</strong>
-                                  <p>Your permanent Adi Lyrics username, saved across submissions.</p>
+                                  <p>Your permanent Adi Lyrics username. It stays the same across submissions.</p>
                                 </>
                               ) : (
                                 <>
