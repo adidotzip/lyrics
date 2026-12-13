@@ -390,8 +390,9 @@ export default async function handler(req, res) {
           return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
         }
         const db = database();
-        if (!db) return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
-        const communityUser = await getOrCreateCommunityUser(db, id, discordUsername || displayName);
+        const communityUser = db
+          ? await getOrCreateCommunityUser(db, id, discordUsername || displayName)
+          : { username: permanentUsername(discordUsername || displayName), verified: true };
         const sessionToken = signedToken({
           sub: id,
           name: displayName.slice(0, 64),
