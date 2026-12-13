@@ -430,7 +430,7 @@ function createPlainTtml(lyrics) {
   return `<tt xmlns="http://www.w3.org/ns/ttml"><body><div>${paragraphs}</div></body></tt>`;
 }
 
-function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, playbackHost, updateInterval }) {
+function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, onContribute, playbackHost, updateInterval }) {
   const lyricsElement = useRef(null);
   const scrubberFillRef = useRef(null);
   const playheadRef = useRef(0);
@@ -635,6 +635,7 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, pla
               );
             }}
           />
+          <GlassButton className="lyrics-source-submit" size="sm" type="button" onClick={onContribute} icon={<AppIcon name="add" size={14} />} iconPosition="start">Submit lyrics</GlassButton>
         </div>
       </div>
 
@@ -1064,7 +1065,7 @@ function App() {
   const submitLyrics = useCallback(async event => {
     event.preventDefault();
     if (!selectedSong || contributionBusy) return;
-    const displayName = discordAuth.user ? contributorName.trim() : "";
+    const displayName = discordAuth.user?.username || "";
     if (displayName.length > 60) {
       setContributionMessage("Contributor names must be 60 characters or fewer.");
       return;
@@ -1090,6 +1091,7 @@ function App() {
         syncLevel: validation.syncLevel || (validation.isLrc ? "line" : "none"),
         duration: validation.duration || null,
         contributorName: displayName,
+        contributorVerified: Boolean(discordAuth.user?.verified),
         provider: "adi-lyrics"
       });
       setLyricsSource("adi-lyrics");
@@ -1555,20 +1557,9 @@ function App() {
                                   <div className="community-lyrics-contributor-info">
                                     {discordAuth.user ? (
                                       <>
-                                        <label className="community-lyrics-eyebrow" htmlFor="community-lyrics-name">CREDIT NAME</label>
-                                        <div className="community-lyrics-name-field">
-                                          <input
-                                            id="community-lyrics-name"
-                                            type="text"
-                                            value={contributorName}
-                                            onChange={event => {
-                                              setContributorName(event.target.value);
-                                              setContributionMessage("");
-                                            }}
-                                            placeholder={discordAuth.user.displayName}
-                                            maxLength={60}
-                                          />
-                                        </div>
+                                        <span className="community-lyrics-eyebrow">YOUR CONTRIBUTOR ID</span>
+                                        <strong className="community-lyrics-permanent-name">@{discordAuth.user.username}</strong>
+                                        <p>Your permanent Adi Lyrics username. It stays the same across submissions.</p>
                                       </>
                                     ) : (
                                       <>
@@ -1576,7 +1567,7 @@ function App() {
                                         <p>{discordAuth.loading
                                           ? "Checking your Discord sign-in…"
                                           : discordAuthMessage || (discordAuth.configured
-                                            ? "Optional: sign in with Discord to add a verified credit."
+                                            ? "Sign in with Discord to claim a permanent username and verified contributor badge."
                                             : "Discord sign-in is unavailable. You can still submit anonymously.")}</p>
                                       </>
                                     )}
@@ -1585,7 +1576,7 @@ function App() {
                                     <div className="community-lyrics-account">
                                       <span className="community-lyrics-verified">
                                         <AppIcon name="verified" size={14} />
-                                        Discord verified
+                                        Verified contributor
                                       </span>
                                       <GlassButton
                                         className="community-lyrics-auth-button"
@@ -1662,6 +1653,7 @@ function App() {
                         sources={lyricsSources}
                         selectedSource={lyricsSource}
                         onSourceSelect={(source, prefer) => loadLyrics(selectedSong, source, prefer)}
+                        onContribute={() => setContributeOpen(true)}
                         playbackHost={playbackControlHost}
                         updateInterval={performanceProfile.lyricsUpdateInterval}
                       />
