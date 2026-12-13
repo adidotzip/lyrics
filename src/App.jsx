@@ -635,12 +635,18 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, onC
               );
             }}
           />
-          <GlassButton className="lyrics-source-submit" size="sm" type="button" onClick={onContribute} icon={<AppIcon name="add" size={14} />} iconPosition="start">Submit lyrics</GlassButton>
+          {lyrics?.provider !== "adi-lyrics" && (
+            <GlassButton className="lyrics-source-submit" size="sm" type="button" onClick={onContribute} icon={<AppIcon name="add" size={14} />} iconPosition="start">Submit lyrics</GlassButton>
+          )}
         </div>
       </div>
 
-      {lyrics?.contributorName && (
-        <p className="lyrics-contributor-credit">Community lyrics by <strong>@{lyrics.contributorName}</strong>{lyrics.contributorVerified && <span className="lyrics-contributor-verified" title="Verified Discord contributor"><AppIcon name="verified" size={13} /> Verified</span>}</p>
+      {lyrics?.provider === "adi-lyrics" && (
+        <p className="lyrics-contributor-credit">
+          <span>Contributed by</span>
+          <strong>@{lyrics.contributorName || "community contributor"}</strong>
+          {lyrics.contributorVerified && <span className="lyrics-contributor-verified" title="Verified Discord contributor"><AppIcon name="verified" size={14} /> Verified</span>}
+        </p>
       )}
 
       {activeTtml ? (
