@@ -1824,3 +1824,12 @@ html[data-glass-mode="off"] *::before,
 html[data-glass-mode="off"] *::after {
   scroll-behavior: auto;
 }
+
+
+/* Keep adaptive-mode lyrics controls readable on their solid light fallback. */
+html[data-glass-mode="off"] .lyrics-controls [data-glass-host],
+html[data-glass-mode="off"] .lyrics-controls [data-glass-host] :where(*) {
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+  text-shadow: none !important;
+}
