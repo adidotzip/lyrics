@@ -1408,7 +1408,9 @@ am-lyrics {
 
 .community-lyrics-submit[data-glass-host] {
   min-width: 148px;
+  border: 1px solid color-mix(in srgb, var(--lyrics-accent) 58%, transparent);
   color: #17211b;
+  background: var(--lyrics-accent);
   font-weight: 700;
   box-shadow: 0 3px 10px color-mix(in srgb, var(--lyrics-accent) 22%, transparent);
 }
