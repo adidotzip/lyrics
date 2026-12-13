@@ -552,6 +552,7 @@ export function GlassLayer({
   }, [pulse])
 
   useEffect(() => {
+    if (document.documentElement.dataset.glassMode === 'off') return
     const canvas = canvasRef.current
     const host = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
