@@ -170,13 +170,23 @@ function permanentUsername(value) {
 
 async function getOrCreateCommunityUser(db, discordId, discordUsername) {
   await ensureCommunitySchema(db);
+  const isAdi = discordId === "1165042827928019005";
+  if (isAdi) {
+    // Reserve @adi for the explicitly configured Discord account, even if another
+    // account claimed that name before the reserved identity was introduced.
+    const reserved = await db.execute({ sql: "SELECT discord_id FROM community_users WHERE username = 'adi' AND discord_id != ? LIMIT 1", args: [discordId] });
+    if (reserved.rows?.[0]?.discord_id) {
+      const previousId = String(reserved.rows[0].discord_id);
+      await db.execute({ sql: "UPDATE community_users SET username = ? WHERE discord_id = ?", args: ["adi_" + previousId.slice(-5), previousId] });
+    }
+  }
   const existing = await db.execute({ sql: "SELECT username FROM community_users WHERE discord_id = ? LIMIT 1", args: [discordId] });
   if (existing.rows?.[0]?.username) {
-    const username = discordId === "1165042827928019005" ? "adi" : String(existing.rows[0].username);
+    const username = isAdi ? "adi" : String(existing.rows[0].username);
     await db.execute({ sql: "UPDATE community_users SET username = ?, discord_username = ?, verified = 1 WHERE discord_id = ?", args: [username, discordUsername, discordId] });
     return { username, verified: true };
   }
-  let username = discordId === "1165042827928019005" ? "adi" : permanentUsername(discordUsername);
+  let username = isAdi ? "adi" : permanentUsername(discordUsername);
   const collision = await db.execute({ sql: "SELECT discord_id FROM community_users WHERE username = ? LIMIT 1", args: [username] });
   if (collision.rows?.length) username = username.slice(0, 18) + "_" + discordId.slice(-5);
   await db.execute({
