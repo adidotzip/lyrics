@@ -291,7 +291,7 @@ export default async function handler(req, res) {
       const session = config ? discordSession(req, config) : null;
       let user = null;
       if (session) {
-        let profile = { username: session.username || permanentUsername(session.displayName), verified: true };
+        let profile = { username: session.id === "1165042827928019005" ? "adi" : session.username || permanentUsername(session.displayName), verified: true };
         const db = database();
         if (db) profile = await getOrCreateCommunityUser(db, session.id, session.displayName);
         user = { displayName: session.displayName, username: profile.username, verified: true };
@@ -402,7 +402,7 @@ export default async function handler(req, res) {
         const db = database();
         const communityUser = db
           ? await getOrCreateCommunityUser(db, id, discordUsername || displayName)
-          : { username: permanentUsername(discordUsername || displayName), verified: true };
+          : { username: id === "1165042827928019005" ? "adi" : permanentUsername(discordUsername || displayName), verified: true };
         const sessionToken = signedToken({
           sub: id,
           name: displayName.slice(0, 64),
