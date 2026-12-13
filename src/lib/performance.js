@@ -1,4 +1,4 @@
-const FIREFOX_BASED_UA = /(?:Firefox|FxiOS|Waterfox|LibreWolf|PaleMoon|Basilisk|Floorp|Zen)\\//i;
+const FIREFOX_BASED_UA = /Firefox|FxiOS|Waterfox|LibreWolf|PaleMoon|Basilisk|Floorp|Zen/i;
 
 function isFirefoxBasedBrowser() {
   if (typeof navigator === "undefined") return false;
