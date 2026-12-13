@@ -1,11 +1,24 @@
 const FIREFOX_BASED_UA = /Firefox|FxiOS|Waterfox|LibreWolf|PaleMoon|Basilisk|Floorp|Zen/i;
 
+function supportsGlassRendering() {
+  if (typeof document === "undefined" || typeof CSS === "undefined") return true;
+  const supportsBackdrop = CSS.supports("backdrop-filter", "blur(1px)") ||
+    CSS.supports("-webkit-backdrop-filter", "blur(1px)");
+  if (!supportsBackdrop) return false;
+
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true });
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return Boolean(gl);
+  } catch {
+    return false;
+  }
+}
+
 function isFirefoxBasedBrowser() {
   if (typeof navigator === "undefined") return false;
-  const userAgentMatch = FIREFOX_BASED_UA.test(navigator.userAgent || "");
-  const geckoCssEngine = typeof CSS !== "undefined" &&
-    CSS.supports?.("-moz-appearance", "none");
-  return Boolean(userAgentMatch || geckoCssEngine);
+  return FIREFOX_BASED_UA.test(navigator.userAgent || "");
 }
 
 export function getDevicePerformanceProfile() {
@@ -27,13 +40,14 @@ export function getDevicePerformanceProfile() {
     /^(slow-2g|2g|3g)$/.test(connection?.effectiveType || "");
   const firefoxBased = isFirefoxBasedBrowser();
   const limitedHardware = (cores > 0 && cores <= 4) || (memory > 0 && memory <= 4);
-  const lowPerformance = firefoxBased || dataConstrained || limitedHardware;
+  const glassUnsupported = !supportsGlassRendering();
+  const lowPerformance = dataConstrained || limitedHardware || glassUnsupported;
   const highPerformance = !lowPerformance && cores >= 8 && memory >= 8;
 
   return {
     lowPerformance,
     firefoxBased,
-    reason: firefoxBased ? "firefox" : dataConstrained ? "data-saver" : limitedHardware ? "limited-hardware" : "full",
+    reason: glassUnsupported ? "unsupported-rendering" : dataConstrained ? "data-saver" : limitedHardware ? "limited-hardware" : "full",
     animateBackdrop: !lowPerformance,
     blurPasses: lowPerformance ? 0 : highPerformance ? 6 : 4,
     lyricsUpdateInterval: lowPerformance ? 250 : highPerformance ? 100 : 150
