@@ -507,9 +507,9 @@ export default async function handler(req, res) {
       const track = String(url.searchParams.get("track") || url.searchParams.get("title") || url.searchParams.get("q") || "").trim();
       const artist = String(url.searchParams.get("artist") || "").trim();
       const match = trackId
-        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
+        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified, contributor_user_id FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
         : await db.execute({
-            sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
+            sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified, contributor_user_id FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
             args: [track, artist, artist]
           });
       const row = match.rows?.[0];
@@ -527,8 +527,10 @@ export default async function handler(req, res) {
           ttml: validation.valid ? validation.ttml || null : null,
           format,
           syncLevel: validation.valid ? validation.syncLevel || (validation.isLrc ? "line" : "none") : "none",
-          contributorName: row.contributor_name ? String(row.contributor_name) : null,
-          contributorVerified: Number(row.contributor_verified) === 1,
+          contributorName: String(row.contributor_user_id || "") === "1165042827928019005"
+            ? "adi"
+            : row.contributor_name ? String(row.contributor_name) : null,
+          contributorVerified: Number(row.contributor_verified) === 1 || String(row.contributor_user_id || "") === "1165042827928019005",
           provider: "adi-lyrics"
         };
         return send(res, 200, { api: "Adi Lyrics", found: true, lyrics, best: lyrics, sources: ["adi-lyrics"] }, { "x-lyrics-cache": "COMMUNITY" });
