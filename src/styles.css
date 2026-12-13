@@ -82,41 +82,39 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .topbar-blur-layer {
   position: absolute;
   inset: 0;
-  -webkit-backdrop-filter: blur(2px) saturate(1.35);
-  backdrop-filter: blur(2px) saturate(1.35);
+  -webkit-backdrop-filter: blur(0px) saturate(1.35);
+  backdrop-filter: blur(0px) saturate(1.35);
+  transition: -webkit-backdrop-filter 420ms cubic-bezier(.22, 1, .36, 1);
+  transition: backdrop-filter 420ms cubic-bezier(.22, 1, .36, 1);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 24%, transparent 38%);
   mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 24%, transparent 38%);
 }
 .topbar-blur-layer:nth-child(2) {
-  -webkit-backdrop-filter: blur(4px) saturate(1.35);
-  backdrop-filter: blur(4px) saturate(1.35);
   -webkit-mask-image: linear-gradient(to bottom, transparent 12%, #000 24%, #000 38%, transparent 52%);
   mask-image: linear-gradient(to bottom, transparent 12%, #000 24%, #000 38%, transparent 52%);
 }
 .topbar-blur-layer:nth-child(3) {
-  -webkit-backdrop-filter: blur(8px) saturate(1.35);
-  backdrop-filter: blur(8px) saturate(1.35);
   -webkit-mask-image: linear-gradient(to bottom, transparent 26%, #000 38%, #000 52%, transparent 66%);
   mask-image: linear-gradient(to bottom, transparent 26%, #000 38%, #000 52%, transparent 66%);
 }
 .topbar-blur-layer:nth-child(4) {
-  -webkit-backdrop-filter: blur(12px) saturate(1.35);
-  backdrop-filter: blur(12px) saturate(1.35);
   -webkit-mask-image: linear-gradient(to bottom, transparent 40%, #000 52%, #000 66%, transparent 80%);
   mask-image: linear-gradient(to bottom, transparent 40%, #000 52%, #000 66%, transparent 80%);
 }
 .topbar-blur-layer:nth-child(5) {
-  -webkit-backdrop-filter: blur(18px) saturate(1.35);
-  backdrop-filter: blur(18px) saturate(1.35);
   -webkit-mask-image: linear-gradient(to bottom, transparent 54%, #000 66%, #000 80%, transparent 94%);
   mask-image: linear-gradient(to bottom, transparent 54%, #000 66%, #000 80%, transparent 94%);
 }
 .topbar-blur-layer:nth-child(6) {
-  -webkit-backdrop-filter: blur(24px) saturate(1.35);
-  backdrop-filter: blur(24px) saturate(1.35);
   -webkit-mask-image: linear-gradient(to bottom, transparent 68%, #000 80%, #000 100%);
   mask-image: linear-gradient(to bottom, transparent 68%, #000 80%, #000 100%);
 }
+.topbar:not(.is-hidden) .topbar-blur-layer { -webkit-backdrop-filter: blur(2px) saturate(1.35); backdrop-filter: blur(2px) saturate(1.35); }
+.topbar:not(.is-hidden) .topbar-blur-layer:nth-child(2) { -webkit-backdrop-filter: blur(4px) saturate(1.35); backdrop-filter: blur(4px) saturate(1.35); }
+.topbar:not(.is-hidden) .topbar-blur-layer:nth-child(3) { -webkit-backdrop-filter: blur(8px) saturate(1.35); backdrop-filter: blur(8px) saturate(1.35); }
+.topbar:not(.is-hidden) .topbar-blur-layer:nth-child(4) { -webkit-backdrop-filter: blur(12px) saturate(1.35); backdrop-filter: blur(12px) saturate(1.35); }
+.topbar:not(.is-hidden) .topbar-blur-layer:nth-child(5) { -webkit-backdrop-filter: blur(18px) saturate(1.35); backdrop-filter: blur(18px) saturate(1.35); }
+.topbar:not(.is-hidden) .topbar-blur-layer:nth-child(6) { -webkit-backdrop-filter: blur(24px) saturate(1.35); backdrop-filter: blur(24px) saturate(1.35); }
 .topbar > :not(.topbar-blur-stack) {
   position: relative;
   z-index: 1;
