@@ -441,8 +441,8 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, onC
   const hasTimedLyrics = hasTimedLines || hasTimedTtml;
   const plainLyrics = lyrics?.plainLyrics || lines.map(line => line.text).join("\n");
   const modes = useMemo(() => [
-    ...(hasTimedTtml ? [{ value: "timed", label: lyrics.syncLevel === "line" ? "Synced" : "Word sync" }] : []),
-    ...(hasTimedLines ? [{ value: "line", label: "Line sync" }] : []),
+    ...(hasTimedTtml ? [{ value: "timed", label: lyrics.syncLevel === "word" ? "Word sync" : "Line sync" }] : []),
+    ...(hasTimedLines && (!hasTimedTtml || lyrics.syncLevel === "word") ? [{ value: "line", label: "Line sync" }] : []),
     ...(plainLyrics ? [{ value: "plain", label: "Plain" }] : [])
   ], [hasTimedLines, hasTimedTtml, lyrics?.syncLevel, plainLyrics]);
   const initialMode = hasTimedTtml ? "timed" : hasTimedLines ? "line" : "plain";
