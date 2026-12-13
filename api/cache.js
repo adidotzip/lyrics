@@ -163,7 +163,7 @@ function discordSession(req, config) {
 }
 
 function permanentUsername(value) {
-  const clean = String(value || "contributor").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+  const clean = String(value || "contributor").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^_+|_+$/g, "").slice(0, 24);
   return clean || "contributor";
 }
@@ -427,7 +427,6 @@ export default async function handler(req, res) {
     const trackId = String(body.trackId || "").trim();
     const durationValue = Number(body.duration);
     const duration = Number.isFinite(durationValue) && durationValue > 0 && durationValue <= 86400 ? durationValue : null;
-    const submittedContributorName = typeof body.contributorName === "string" ? body.contributorName.trim() : "";
     const contributorName = session?.username || "";
     const validation = validateCommunityLyrics(body.lyrics);
     const safeMetadata = value => value.length > 0 && value.length <= 200 &&
