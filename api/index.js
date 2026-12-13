@@ -91,8 +91,14 @@ function ttmlToText(ttml) {
 }
 function inferSyncLevel(ttml) {
   if (!ttml) return "none";
-  if (/<span\b[^>]*(?:begin|end)=/i.test(ttml)) return "word";
-  if (/<p\b[^>]*(?:begin|end)=/i.test(ttml)) return "line";
+  // TTML permits namespace-prefixed element names. Only timed spans represent
+  // word-level timing; timed paragraphs represent line-level timing.
+  const hasTimedElement = name => {
+    const pattern = new RegExp("<(?:[\\w.-]+:)?"+name+"\\\\b[^>]*\\\\b(?:begin|end|dur)\\\\s*=", "i");
+    return pattern.test(ttml);
+  };
+  if (hasTimedElement("span")) return "word";
+  if (hasTimedElement("p")) return "line";
   return "none";
 }
 function syncArrayToLrc(lines) {
