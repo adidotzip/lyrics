@@ -20,31 +20,12 @@ import {
   songFromPath, songPath, submitCommunityLyrics
 } from "@/lib/api";
 import { dedupeRecentSongs } from "@/lib/recent";
+import { getDevicePerformanceProfile } from "@/lib/performance";
 import { validateCommunityLyrics } from "@/lib/community-lyrics.js";
 
 const RECENT_KEY = "adi-lyrics-recent-v1";
 const smoothTransition = { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] };
 
-function getDevicePerformanceProfile() {
-  if (typeof navigator === "undefined") {
-    return { lowPerformance: false, animateBackdrop: true, blurPasses: 4, lyricsUpdateInterval: 150 };
-  }
-
-  const cores = navigator.hardwareConcurrency || 0;
-  const memory = navigator.deviceMemory || 0;
-  const connection = navigator.connection;
-  const dataConstrained = connection?.saveData ||
-    /^(slow-2g|2g|3g)$/.test(connection?.effectiveType || "");
-  const lowPerformance = dataConstrained || (cores > 0 && cores <= 4) || (memory > 0 && memory <= 2);
-  const highPerformance = !dataConstrained && cores >= 8 && memory >= 8;
-
-  return {
-    lowPerformance,
-    animateBackdrop: !lowPerformance,
-    blurPasses: lowPerformance ? 2 : highPerformance ? 6 : 4,
-    lyricsUpdateInterval: lowPerformance ? 250 : highPerformance ? 100 : 150
-  };
-}
 
 function readRecent() {
   try {
