@@ -279,10 +279,17 @@ export default async function handler(req, res) {
     const config = discordConfig();
     if (route === "/auth/session" && req.method === "GET") {
       const session = config ? discordSession(req, config) : null;
+      let user = null;
+      if (session) {
+        let profile = { username: session.username || permanentUsername(session.displayName), verified: true };
+        const db = database();
+        if (db) profile = await getOrCreateCommunityUser(db, session.id, session.displayName);
+        user = { displayName: session.displayName, username: profile.username, verified: true };
+      }
       return send(res, 200, {
         configured: Boolean(config),
         authenticated: Boolean(session),
-        user: session ? { displayName: session.displayName, username: session.username, verified: true } : null
+        user
       }, { "cache-control": "no-store" });
     }
     if (route === "/auth/logout" && req.method === "POST") {
