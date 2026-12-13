@@ -640,7 +640,7 @@ function LyricsBody({ lyrics, song, sources, selectedSource, onSourceSelect, onC
       </div>
 
       {lyrics?.contributorName && (
-        <p className="lyrics-contributor-credit">Community lyrics by <strong>{lyrics.contributorName}</strong></p>
+        <p className="lyrics-contributor-credit">Community lyrics by <strong>@{lyrics.contributorName}</strong>{lyrics.contributorVerified && <span className="lyrics-contributor-verified" title="Verified Discord contributor"><AppIcon name="verified" size={13} /> Verified</span>}</p>
       )}
 
       {activeTtml ? (
