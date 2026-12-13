@@ -91,14 +91,16 @@ function ttmlToText(ttml) {
 }
 function inferSyncLevel(ttml) {
   if (!ttml) return "none";
-  // TTML permits namespace-prefixed element names. Only timed spans represent
-  // word-level timing; timed paragraphs represent line-level timing.
-  const hasTimedElement = name => {
-    const pattern = new RegExp("<(?:[\\w.-]+:)?"+name+"\\\\b[^>]*\\\\b(?:begin|end|dur)\\\\s*=", "i");
-    return pattern.test(ttml);
-  };
-  if (hasTimedElement("span")) return "word";
-  if (hasTimedElement("p")) return "line";
+  const timedSpan = /<(?:[\\w.-]+:)?span\\b[^>]*\\b(?:begin|end|dur)\\s*=/i;
+  const timedParagraph = /<(?:[\\w.-]+:)?p\\b[^>]*\\b(?:begin|end|dur)\\s*=/i;
+  const paragraphs = ttml.match(/<(?:[\\w.-]+:)?p\\b[^>]*>[\\s\\S]*?<\\/(?:[\\w.-]+:)?p\\s*>/gi) || [];
+  // A single timed span may simply wrap a complete line. Multiple independently
+  // timed spans inside one paragraph are the reliable signal for word sync.
+  if (paragraphs.some(paragraph => (paragraph.match(/<(?:[\\w.-]+:)?span\\b[^>]*\\b(?:begin|end|dur)\\s*=/gi) || []).length > 1)) {
+    return "word";
+  }
+  if (timedParagraph.test(ttml)) return "line";
+  if (timedSpan.test(ttml)) return "line";
   return "none";
 }
 function syncArrayToLrc(lines) {
