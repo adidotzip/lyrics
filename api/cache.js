@@ -159,7 +159,31 @@ function discordSession(req, config) {
   const payload = readSignedToken(readCookie(req, DISCORD_SESSION_COOKIE), config.sessionSecret);
   if (!/^\d{15,25}$/.test(payload?.sub || "") ||
       typeof payload?.name !== "string" || !payload.name.trim()) return null;
-  return { displayName: payload.name };
+  return { id: payload.sub, displayName: payload.name, username: payload.username || "", verified: true };
+}
+
+function permanentUsername(value) {
+  const clean = String(value || "contributor").normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^_+|_+$/g, "").slice(0, 24);
+  return clean || "contributor";
+}
+
+async function getOrCreateCommunityUser(db, discordId, discordUsername) {
+  await ensureCommunitySchema(db);
+  const existing = await db.execute({ sql: "SELECT username FROM community_users WHERE discord_id = ? LIMIT 1", args: [discordId] });
+  if (existing.rows?.[0]?.username) {
+    const username = discordId === "1165042827928019005" ? "adi" : String(existing.rows[0].username);
+    await db.execute({ sql: "UPDATE community_users SET username = ?, discord_username = ?, verified = 1 WHERE discord_id = ?", args: [username, discordUsername, discordId] });
+    return { username, verified: true };
+  }
+  let username = discordId === "1165042827928019005" ? "adi" : permanentUsername(discordUsername);
+  const collision = await db.execute({ sql: "SELECT discord_id FROM community_users WHERE username = ? LIMIT 1", args: [username] });
+  if (collision.rows?.length) username = username.slice(0, 18) + "_" + discordId.slice(-5);
+  await db.execute({
+    sql: "INSERT INTO community_users (discord_id, username, discord_username, verified) VALUES (?, ?, ?, 1)",
+    args: [discordId, username, discordUsername]
+  });
+  return { username, verified: true };
 }
 
 function authCookie(name, value, path, maxAge) {
@@ -200,6 +224,13 @@ function authRedirect(res, config, returnTo, result, additionalCookies = []) {
 function ensureCommunitySchema(db) {
   if (!communitySchemaPromise) {
     communitySchemaPromise = (async () => {
+      await db.execute(`CREATE TABLE IF NOT EXISTS community_users (
+        discord_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        discord_username TEXT NOT NULL,
+        verified INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`);
       await db.execute(`CREATE TABLE IF NOT EXISTS community_lyrics (
         id TEXT PRIMARY KEY,
         track_id TEXT,
@@ -217,6 +248,12 @@ function ensureCommunitySchema(db) {
       const columns = await db.execute("PRAGMA table_info(community_lyrics)");
       if (!columns.rows?.some(column => String(column.name) === "contributor_name")) {
         await db.execute("ALTER TABLE community_lyrics ADD COLUMN contributor_name TEXT");
+      }
+      if (!columns.rows?.some(column => String(column.name) === "contributor_user_id")) {
+        await db.execute("ALTER TABLE community_lyrics ADD COLUMN contributor_user_id TEXT");
+      }
+      if (!columns.rows?.some(column => String(column.name) === "contributor_verified")) {
+        await db.execute("ALTER TABLE community_lyrics ADD COLUMN contributor_verified INTEGER NOT NULL DEFAULT 0");
       }
     })().catch(error => {
       communitySchemaPromise = null;
@@ -245,7 +282,7 @@ export default async function handler(req, res) {
       return send(res, 200, {
         configured: Boolean(config),
         authenticated: Boolean(session),
-        user: session ? { displayName: session.displayName } : null
+        user: session ? { displayName: session.displayName, username: session.username, verified: true } : null
       }, { "cache-control": "no-store" });
     }
     if (route === "/auth/logout" && req.method === "POST") {
@@ -338,15 +375,20 @@ export default async function handler(req, res) {
         }
         const profile = await profileResponse.json();
         const id = typeof profile?.id === "string" ? profile.id : "";
+        const discordUsername = typeof profile?.username === "string" ? profile.username.trim() : "";
         const displayName = typeof profile?.global_name === "string" && profile.global_name.trim()
           ? profile.global_name.trim()
-          : typeof profile?.username === "string" ? profile.username.trim() : "";
+          : discordUsername;
         if (!/^\d{15,25}$/.test(id) || !displayName) {
           return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
         }
+        const db = database();
+        if (!db) return authRedirect(res, config, returnTo, "sign_in_failed", [clearState]);
+        const communityUser = await getOrCreateCommunityUser(db, id, discordUsername || displayName);
         const sessionToken = signedToken({
           sub: id,
           name: displayName.slice(0, 64),
+          username: communityUser.username,
           exp: Date.now() + DISCORD_SESSION_SECONDS * 1000
         }, config.sessionSecret);
         return authRedirect(res, config, returnTo, "connected", [
@@ -379,7 +421,7 @@ export default async function handler(req, res) {
     const durationValue = Number(body.duration);
     const duration = Number.isFinite(durationValue) && durationValue > 0 && durationValue <= 86400 ? durationValue : null;
     const submittedContributorName = typeof body.contributorName === "string" ? body.contributorName.trim() : "";
-    const contributorName = session ? submittedContributorName : "";
+    const contributorName = session?.username || "";
     const validation = validateCommunityLyrics(body.lyrics);
     const safeMetadata = value => value.length > 0 && value.length <= 200 &&
       !/[<>\u0000-\u001F\u007F]/.test(value) && !/\b(?:https?|ftp|file|data|javascript|mailto):|\bwww\./i.test(value);
@@ -401,19 +443,23 @@ export default async function handler(req, res) {
       if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." }, { "cache-control": "no-store" });
       await ensureSchema(db);
       await ensureCommunitySchema(db);
+      if (session) await getOrCreateCommunityUser(db, session.id, session.displayName);
       const id = trackId || [track, artist, album].map(normalized).join("|");
       await db.execute({
-        sql: `INSERT INTO community_lyrics (id, track_id, track, artist, album, duration, plain_lyrics, source, contributor_name)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics', ?)
+        sql: `INSERT INTO community_lyrics (id, track_id, track, artist, album, duration, plain_lyrics, source, contributor_name, contributor_user_id, contributor_verified)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics', ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET track = excluded.track, artist = excluded.artist,
             album = excluded.album, duration = excluded.duration, plain_lyrics = excluded.plain_lyrics,
-            source = 'Adi Lyrics', contributor_name = excluded.contributor_name, created_at = datetime('now')`,
-        args: [id, trackId || null, track, artist, album || null, duration, lyrics, contributorName || null]
+            source = 'Adi Lyrics', contributor_name = excluded.contributor_name,
+            contributor_user_id = excluded.contributor_user_id, contributor_verified = excluded.contributor_verified,
+            created_at = datetime('now')`,
+        args: [id, trackId || null, track, artist, album || null, duration, lyrics, contributorName || null, session?.id || null, session ? 1 : 0]
       });
       return send(res, 201, {
         ok: true,
         source: "Adi Lyrics",
         contributorName: contributorName || null,
+        contributorVerified: Boolean(session),
         message: "Lyrics submitted successfully."
       }, { "cache-control": "no-store" });
     } catch (error) {
@@ -443,9 +489,9 @@ export default async function handler(req, res) {
       const track = String(url.searchParams.get("track") || url.searchParams.get("title") || url.searchParams.get("q") || "").trim();
       const artist = String(url.searchParams.get("artist") || "").trim();
       const match = trackId
-        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
+        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
         : await db.execute({
-            sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
+            sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
             args: [track, artist, artist]
           });
       const row = match.rows?.[0];
@@ -464,6 +510,7 @@ export default async function handler(req, res) {
           format,
           syncLevel: validation.valid ? validation.syncLevel || (validation.isLrc ? "line" : "none") : "none",
           contributorName: row.contributor_name ? String(row.contributor_name) : null,
+          contributorVerified: Number(row.contributor_verified) === 1,
           provider: "adi-lyrics"
         };
         return send(res, 200, { api: "Adi Lyrics", found: true, lyrics, best: lyrics, sources: ["adi-lyrics"] }, { "x-lyrics-cache": "COMMUNITY" });
