@@ -1559,7 +1559,6 @@ function App() {
                     </motion.div>
                   )}
                   <GlassDialog open={contributeOpen} onOpenChange={setContributeOpen}>
-                    <GlassDialogTrigger className="lyrics-empty-submit" size="sm">Add community lyrics</GlassDialogTrigger>
                     <GlassDialogContent className="community-lyrics-dialog">
                       <div className="community-lyrics-dialog-scroll">
                         <div className="community-lyrics-heading">
