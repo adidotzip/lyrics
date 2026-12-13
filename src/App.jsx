@@ -1367,6 +1367,14 @@ function App() {
           if (!event.currentTarget.contains(event.relatedTarget)) scheduleNavHide();
         }}
       >
+        <span className="topbar-blur-stack" aria-hidden="true">
+          <span className="topbar-blur-layer" />
+          <span className="topbar-blur-layer" />
+          <span className="topbar-blur-layer" />
+          <span className="topbar-blur-layer" />
+          <span className="topbar-blur-layer" />
+          <span className="topbar-blur-layer" />
+        </span>
         <button type="button" className="brand" onClick={goHome} aria-label="Lyrics home">
           <img src="/favicon.svg" alt="" />
         </button>
