@@ -1786,3 +1786,41 @@ am-lyrics {
     scroll-behavior: auto;
   }
 }
+
+/* Adaptive rendering: keep the same layout while replacing expensive glass with solid surfaces. */
+html[data-glass-mode="off"] [data-glass-host],
+html[data-glass-mode="off"] [data-glass-surface],
+html[data-glass-mode="off"] .topbar,
+html[data-glass-mode="off"] .text-action {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+}
+
+html[data-glass-mode="off"] [data-glass-host] {
+  background: var(--surface) !important;
+  border-color: var(--line) !important;
+}
+
+html[data-glass-mode="off"] [data-glass-host]::before,
+html[data-glass-mode="off"] [data-glass-host]::after {
+  opacity: 0 !important;
+  animation: none !important;
+}
+
+html[data-glass-mode="off"] [data-glass-host] canvas,
+html[data-glass-mode="off"] [data-glass-host] [data-glass-renderer] {
+  display: none !important;
+}
+
+html[data-glass-mode="off"] .topbar,
+html[data-glass-mode="off"] .text-action {
+  background: var(--surface) !important;
+}
+
+html[data-glass-mode="off"] *,
+html[data-glass-mode="off"] *::before,
+html[data-glass-mode="off"] *::after {
+  scroll-behavior: auto;
+}
