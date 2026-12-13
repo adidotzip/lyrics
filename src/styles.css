@@ -1299,6 +1299,36 @@ am-lyrics {
   white-space: nowrap;
 }
 
+.community-lyrics-signout[data-glass-host] {
+  height: 32px !important;
+  min-height: 32px !important;
+  gap: 6px !important;
+  border: 1px solid rgba(34, 49, 55, .16) !important;
+  border-radius: 10px !important;
+  padding: 0 10px !important;
+  color: #34434a !important;
+  background: rgba(32, 47, 54, .055) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.72), 0 1px 2px rgba(20,35,40,.05) !important;
+  font-size: 11px !important;
+  font-weight: 650 !important;
+  letter-spacing: -.01em;
+  transition: background-color .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+
+.community-lyrics-signout[data-glass-host]:hover {
+  border-color: rgba(34, 49, 55, .24) !important;
+  background: rgba(32, 47, 54, .095) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.78), 0 3px 9px rgba(20,35,40,.08) !important;
+}
+
+.community-lyrics-signout[data-glass-host]:active {
+  transform: scale(.97);
+}
+
+.community-lyrics-signout[data-glass-host] svg {
+  opacity: .72;
+}
+
 .community-lyrics-account {
   display: flex;
   flex: 0 0 auto;
