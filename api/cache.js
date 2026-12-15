@@ -255,6 +255,24 @@ function ensureCommunitySchema(db) {
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(track_id)
       )`);
+      await db.execute(`CREATE TABLE IF NOT EXISTS community_lyrics_submissions (
+        submission_id TEXT PRIMARY KEY,
+        track_id TEXT,
+        track TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        album TEXT,
+        duration REAL,
+        plain_lyrics TEXT NOT NULL,
+        contributor_name TEXT,
+        contributor_user_id TEXT,
+        contributor_verified INTEGER NOT NULL DEFAULT 0,
+        confidence REAL NOT NULL DEFAULT 0,
+        matched_sources TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        reviewed_at TEXT,
+        reviewed_by TEXT
+      )`);
       const columns = await db.execute("PRAGMA table_info(community_lyrics)");
       if (!columns.rows?.some(column => String(column.name) === "contributor_name")) {
         await db.execute("ALTER TABLE community_lyrics ADD COLUMN contributor_name TEXT");
@@ -265,12 +283,87 @@ function ensureCommunitySchema(db) {
       if (!columns.rows?.some(column => String(column.name) === "contributor_verified")) {
         await db.execute("ALTER TABLE community_lyrics ADD COLUMN contributor_verified INTEGER NOT NULL DEFAULT 0");
       }
+      if (!columns.rows?.some(column => String(column.name) === "confidence")) {
+        await db.execute("ALTER TABLE community_lyrics ADD COLUMN confidence REAL NOT NULL DEFAULT 1");
+      }
+      if (!columns.rows?.some(column => String(column.name) === "matched_sources")) {
+        await db.execute("ALTER TABLE community_lyrics ADD COLUMN matched_sources TEXT NOT NULL DEFAULT '[]'");
+      }
     })().catch(error => {
       communitySchemaPromise = null;
       throw error;
     });
   }
   return communitySchemaPromise;
+}
+
+function normalizeLyricsForMatch(value) {
+  return String(value || "")
+    .replace(/^\\s*\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]\\s*/gm, "")
+    .replace(/^\\s*\\[(?:ti|ar|al|by|re|ve|length|offset):[^\\]]*\\]\\s*/gim, "")
+    .replace(/^\\s*\\[(?:verse|chorus|bridge|intro|outro|pre-chorus|post-chorus)(?:\\s+\\d+)?\\]\\s*$/gim, "")
+    .normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim()
+    .replace(/\\s+/g, " ");
+}
+
+function lyricsSimilarity(left, right) {
+  const a = normalizeLyricsForMatch(left).split(" ").filter(Boolean);
+  const b = normalizeLyricsForMatch(right).split(" ").filter(Boolean);
+  if (!a.length || !b.length) return 0;
+  if (a.join(" ") === b.join(" ")) return 1;
+  const counts = new Map();
+  for (const token of a) counts.set(token, (counts.get(token) || 0) + 1);
+  let overlap = 0;
+  for (const token of b) {
+    const count = counts.get(token) || 0;
+    if (count > 0) {
+      overlap += 1;
+      counts.set(token, count - 1);
+    }
+  }
+  return Math.max(0, Math.min(1, (2 * overlap) / (a.length + b.length)));
+}
+
+async function compareWithLyricsSources({ track, artist, album, duration, lyrics }) {
+  const params = new URLSearchParams({ track, artist, prefer: "plain" });
+  if (album) params.set("album", album);
+  if (duration) params.set("duration", String(duration));
+  const response = { statusCode: 200, body: "", setHeader() {}, end(body) { this.body = String(body || ""); } };
+  try {
+    await lyricsHandler({ method: "GET", url: `/api/lyrics?${params.toString()}`, headers: {} }, response);
+    const payload = JSON.parse(response.body || "{}");
+    const providers = [...new Set((Array.isArray(payload.sources) ? payload.sources : [])
+      .filter(value => typeof value === "string" && value && value !== "adi-lyrics"))].slice(0, 3);
+    const checks = await Promise.all(providers.map(async provider => {
+      const sourceParams = new URLSearchParams({ track, artist, provider, prefer: "plain" });
+      if (album) sourceParams.set("album", album);
+      if (duration) sourceParams.set("duration", String(duration));
+      const sourceResponse = { statusCode: 200, body: "", setHeader() {}, end(body) { this.body = String(body || ""); } };
+      try {
+        await lyricsHandler({ method: "GET", url: `/api/lyrics?${sourceParams.toString()}`, headers: {} }, sourceResponse);
+        const sourcePayload = JSON.parse(sourceResponse.body || "{}");
+        const sourceLyrics = sourcePayload.lyrics?.plainLyrics || sourcePayload.best?.plainLyrics ||
+          sourcePayload.lyrics?.syncedLyrics || sourcePayload.best?.syncedLyrics || "";
+        if (!sourcePayload.found || !sourceLyrics) return null;
+        return { provider, confidence: lyricsSimilarity(lyrics, sourceLyrics) };
+      } catch {
+        return null;
+      }
+    }));
+    const matches = checks.filter(Boolean);
+    if (!matches.length) return { confidence: 0, matches: [] };
+    const average = matches.reduce((sum, match) => sum + match.confidence, 0) / matches.length;
+    // A single available source can contribute at most half the confidence.
+    const sourceCoverage = Math.min(1, matches.length / 2);
+    return {
+      confidence: Math.round(average * sourceCoverage * 100) / 100,
+      matches: matches.map(match => ({ provider: match.provider, confidence: Math.round(match.confidence * 100) / 100 }))
+    };
+  } catch (error) {
+    console.warn("Community lyrics source comparison failed:", error?.message || "unknown error");
+    return { confidence: 0, matches: [] };
+  }
 }
 
 function send(res, status, payload, headers = {}) {
@@ -454,6 +547,10 @@ export default async function handler(req, res) {
       }, { "cache-control": "no-store" });
     }
     const lyrics = validation.lyrics;
+    const comparison = await compareWithLyricsSources({ track, artist, album, duration, lyrics });
+    const confidence = comparison.confidence;
+    const autoAccepted = confidence === 1 && comparison.matches.length >= 2;
+    const submissionStatus = autoAccepted ? "approved" : "pending";
     let db;
     try {
       db = database();
@@ -463,28 +560,118 @@ export default async function handler(req, res) {
       const communityUser = session ? await getOrCreateCommunityUser(db, session.id, session.displayName) : null;
       contributorName = communityUser?.username || contributorName;
       const id = trackId || [track, artist, album].map(normalized).join("|");
+      const submissionId = randomBytes(18).toString("base64url");
+      const matchedSources = comparison.matches.map(match => match.provider);
       await db.execute({
-        sql: `INSERT INTO community_lyrics (id, track_id, track, artist, album, duration, plain_lyrics, source, contributor_name, contributor_user_id, contributor_verified)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics', ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET track = excluded.track, artist = excluded.artist,
-            album = excluded.album, duration = excluded.duration, plain_lyrics = excluded.plain_lyrics,
-            source = 'Adi Lyrics', contributor_name = excluded.contributor_name,
-            contributor_user_id = excluded.contributor_user_id, contributor_verified = excluded.contributor_verified,
-            created_at = datetime('now')`,
-        args: [id, trackId || null, track, artist, album || null, duration, lyrics, contributorName || null, session?.id || null, session ? 1 : 0]
+        sql: `INSERT INTO community_lyrics_submissions
+          (submission_id, track_id, track, artist, album, duration, plain_lyrics, contributor_name,
+           contributor_user_id, contributor_verified, confidence, matched_sources, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [submissionId, trackId || null, track, artist, album || null, duration, lyrics,
+          contributorName || null, session?.id || null, session ? 1 : 0, confidence,
+          JSON.stringify(matchedSources), submissionStatus]
       });
+      if (autoAccepted) {
+        await db.execute({
+          sql: `INSERT INTO community_lyrics
+            (id, track_id, track, artist, album, duration, plain_lyrics, source, status,
+             contributor_name, contributor_user_id, contributor_verified, confidence, matched_sources)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics', 'approved', ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET track = excluded.track, artist = excluded.artist,
+              album = excluded.album, duration = excluded.duration, plain_lyrics = excluded.plain_lyrics,
+              source = 'Adi Lyrics', status = 'approved', contributor_name = excluded.contributor_name,
+              contributor_user_id = excluded.contributor_user_id, contributor_verified = excluded.contributor_verified,
+              confidence = excluded.confidence, matched_sources = excluded.matched_sources,
+              created_at = datetime('now')`,
+          args: [id, trackId || null, track, artist, album || null, duration, lyrics,
+            contributorName || null, session?.id || null, session ? 1 : 0, confidence, JSON.stringify(matchedSources)]
+        });
+      }
       return send(res, 201, {
         ok: true,
+        status: submissionStatus,
+        submissionId,
+        confidence,
+        matchedSources,
         source: "Adi Lyrics",
         contributorName: contributorName || null,
         contributorVerified: Boolean(session),
-        message: "Lyrics submitted successfully."
+        message: autoAccepted
+          ? "Lyrics automatically accepted. They matched multiple independent sources."
+          : `Lyrics submitted for manual review. Confidence: ${Math.round(confidence * 100)}%.`
       }, { "cache-control": "no-store" });
     } catch (error) {
       console.error("Community lyrics submission failed:", error?.message || "unknown error");
       return send(res, 500, { error: "submission_failed", message: "Could not save these lyrics. Please try again." }, { "cache-control": "no-store" });
     }
   }
+  const isReviewRoute = ["/api/community-lyrics/review", "/community-lyrics/review"].includes(url.pathname);
+  if (isReviewRoute) {
+    const config = discordConfig();
+    const session = config ? discordSession(req, config) : null;
+    if (!session || session.id !== "1165042827928019005") {
+      return send(res, 403, { error: "forbidden", message: "Only the repository owner can review submissions." }, { "cache-control": "no-store" });
+    }
+    if (!isSameOriginRequest(req, config)) {
+      return send(res, 403, { error: "invalid_origin" }, { "cache-control": "no-store" });
+    }
+    const db = database();
+    if (!db) return send(res, 503, { error: "storage_unavailable" }, { "cache-control": "no-store" });
+    try {
+      await ensureCommunitySchema(db);
+      if (req.method === "GET") {
+        const result = await db.execute({
+          sql: "SELECT submission_id, track_id, track, artist, album, duration, plain_lyrics, contributor_name, confidence, matched_sources, created_at FROM community_lyrics_submissions WHERE status = 'pending' ORDER BY created_at ASC LIMIT 100"
+        });
+        return send(res, 200, { submissions: (result.rows || []).map(row => ({
+          ...row,
+          confidence: Number(row.confidence || 0),
+          matchedSources: JSON.parse(String(row.matched_sources || "[]"))
+        })) }, { "cache-control": "no-store" });
+      }
+      if (req.method === "POST") {
+        const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+        const submissionId = String(body.submissionId || "");
+        const action = String(body.action || "");
+        if (!submissionId || !["approve", "reject"].includes(action)) {
+          return send(res, 400, { error: "invalid_review_action" }, { "cache-control": "no-store" });
+        }
+        const found = await db.execute({
+          sql: "SELECT * FROM community_lyrics_submissions WHERE submission_id = ? AND status = 'pending' LIMIT 1",
+          args: [submissionId]
+        });
+        const row = found.rows?.[0];
+        if (!row) return send(res, 404, { error: "submission_not_found" }, { "cache-control": "no-store" });
+        if (action === "approve") {
+          const id = String(row.track_id || [row.track, row.artist, row.album].map(normalized).join("|"));
+          await db.execute({
+            sql: `INSERT INTO community_lyrics
+              (id, track_id, track, artist, album, duration, plain_lyrics, source, status,
+               contributor_name, contributor_user_id, contributor_verified, confidence, matched_sources)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'Adi Lyrics', 'approved', ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET track = excluded.track, artist = excluded.artist,
+                album = excluded.album, duration = excluded.duration, plain_lyrics = excluded.plain_lyrics,
+                source = 'Adi Lyrics', status = 'approved', contributor_name = excluded.contributor_name,
+                contributor_user_id = excluded.contributor_user_id, contributor_verified = excluded.contributor_verified,
+                confidence = excluded.confidence, matched_sources = excluded.matched_sources,
+                created_at = datetime('now')`,
+            args: [id, row.track_id, row.track, row.artist, row.album, row.duration, row.plain_lyrics,
+              row.contributor_name, row.contributor_user_id, row.contributor_verified, row.confidence, row.matched_sources]
+          });
+        }
+        await db.execute({
+          sql: "UPDATE community_lyrics_submissions SET status = ?, reviewed_at = datetime('now'), reviewed_by = ? WHERE submission_id = ?",
+          args: [action === "approve" ? "approved" : "rejected", session.id, submissionId]
+        });
+        return send(res, 200, { ok: true, status: action === "approve" ? "approved" : "rejected" }, { "cache-control": "no-store" });
+      }
+      return send(res, 405, { error: "method_not_allowed" }, { "cache-control": "no-store" });
+    } catch (error) {
+      console.error("Community lyrics review failed:", error?.message || "unknown error");
+      return send(res, 500, { error: "review_failed" }, { "cache-control": "no-store" });
+    }
+  }
+
   const isLyrics = ["/api/lyrics", "/lyrics", "/api/search", "/search"].includes(url.pathname);
   const isChart = ["/api/music/top", "/music/top"].includes(url.pathname);
   if (req.method !== "GET" || (!isLyrics && !isChart)) {
@@ -507,9 +694,9 @@ export default async function handler(req, res) {
       const track = String(url.searchParams.get("track") || url.searchParams.get("title") || url.searchParams.get("q") || "").trim();
       const artist = String(url.searchParams.get("artist") || "").trim();
       const match = trackId
-        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified, contributor_user_id FROM community_lyrics WHERE track_id = ? LIMIT 1", args: [trackId] })
+        ? await db.execute({ sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified, contributor_user_id FROM community_lyrics WHERE track_id = ? AND status = 'approved' LIMIT 1", args: [trackId] })
         : await db.execute({
-            sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified, contributor_user_id FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) LIMIT 1",
+            sql: "SELECT track, artist, album, duration, plain_lyrics, contributor_name, contributor_verified, contributor_user_id FROM community_lyrics WHERE lower(track) = lower(?) AND (? = '' OR lower(artist) = lower(?)) AND status = 'approved' LIMIT 1",
             args: [track, artist, artist]
           });
       const row = match.rows?.[0];
