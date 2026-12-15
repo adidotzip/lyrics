@@ -611,7 +611,7 @@ export default async function handler(req, res) {
     if (!session || session.id !== "1165042827928019005") {
       return send(res, 403, { error: "forbidden", message: "Only the repository owner can review submissions." }, { "cache-control": "no-store" });
     }
-    if (!isSameOriginRequest(req, config)) {
+    if (req.method !== "GET" && !isSameOriginRequest(req, config)) {
       return send(res, 403, { error: "invalid_origin" }, { "cache-control": "no-store" });
     }
     const db = database();
