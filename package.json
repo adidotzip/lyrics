@@ -21,7 +21,7 @@
     "@libsql/client": "^0.18.0",
     "@ui-sdk/core": "^0.1.0-beta.13",
     "@ui-sdk/react": "^0.1.0-beta.13",
-    "@uimaxbai/am-lyrics": "^1.9.2",
+    "@uimaxbai/am-lyrics": "^1.11.2",
     "fast-xml-parser": "^5.12.1",
     "hls.js": "^1.7.4",
     "motion": "^12.23.24",
