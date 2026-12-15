@@ -1059,51 +1059,39 @@ function App() {
       setContributionMessage(validation.message);
       return;
     }
-    const lyricsText = validation.lyrics;
-    const button = event.nativeEvent?.submitter || event.currentTarget.querySelector('[type="submit"]');
     setContributionBusy(true);
     setContributionMessage("");
-    const work = submitCommunityLyrics(selectedSong, lyricsText, displayName);
-    const applySubmission = () => {
-      setLyrics({
-        track: selectedSong.trackName,
-        artist: selectedSong.artistName,
-        album: selectedSong.collectionName,
-        plainLyrics: validation.plainLyrics,
-        syncedLyrics: validation.syncedLyrics,
-        ttml: validation.ttml || null,
-        syncLevel: validation.syncLevel || (validation.isLrc ? "line" : "none"),
-        duration: validation.duration || null,
-        contributorName: displayName,
-        contributorVerified: Boolean(discordAuth.user?.verified),
-        provider: "adi-lyrics"
-      });
-      setLyricsSource("adi-lyrics");
-      setLyricsSources(previous => previous.includes("adi-lyrics") ? previous : [...previous, "adi-lyrics"]);
-      setLyricsError("");
-      setContributionLyrics("");
-      setContributeOpen(false);
-      setContributionMessage("Lyrics saved to Adi Lyrics.");
-    };
-    const played = button && sweepPage({
-      ...sweepFrom(button, "center"),
-      colors: ["#153c34", "#25866c", "#83d9b1", "#e1fff0"],
-      work,
-      change: () => flushSync(applySubmission)
-    });
     try {
-      if (!played) {
-        await work;
-        applySubmission();
+      const result = await submitCommunityLyrics(selectedSong, validation.lyrics, displayName);
+      if (result.status === "approved") {
+        setLyrics({
+          track: selectedSong.trackName,
+          artist: selectedSong.artistName,
+          album: selectedSong.collectionName,
+          plainLyrics: validation.plainLyrics,
+          syncedLyrics: validation.syncedLyrics,
+          ttml: validation.ttml || null,
+          syncLevel: validation.syncLevel || (validation.isLrc ? "line" : "none"),
+          duration: validation.duration || null,
+          contributorName: displayName,
+          contributorVerified: Boolean(discordAuth.user?.verified),
+          provider: "adi-lyrics"
+        });
+        setLyricsSource("adi-lyrics");
+        setLyricsSources(previous => previous.includes("adi-lyrics") ? previous : [...previous, "adi-lyrics"]);
+        setLyricsError("");
+        setContributeOpen(false);
+        setContributionLyrics("");
+        setContributionMessage("Lyrics automatically accepted. Confidence: 100%.");
       } else {
-        await work;
+        setContributionMessage(result.message || `Submission queued for manual review. Confidence: ${Math.round((result.confidence || 0) * 100)}%.`);
       }
     } catch (error) {
       setContributionMessage(error.message || "Could not submit lyrics. Please try again.");
     } finally {
       setContributionBusy(false);
     }
-  }, [contributionBusy, contributionLyrics, contributorName, discordAuth.user, selectedSong]);
+  }, [contributionBusy, contributionLyrics, discordAuth.user, selectedSong]);
 
   const beginDiscordSignIn = () => {
     const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
