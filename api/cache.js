@@ -299,12 +299,12 @@ function ensureCommunitySchema(db) {
 
 function normalizeLyricsForMatch(value) {
   return String(value || "")
-    .replace(/^\\s*\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]\\s*/gm, "")
-    .replace(/^\\s*\\[(?:ti|ar|al|by|re|ve|length|offset):[^\\]]*\\]\\s*/gim, "")
-    .replace(/^\\s*\\[(?:verse|chorus|bridge|intro|outro|pre-chorus|post-chorus)(?:\\s+\\d+)?\\]\\s*$/gim, "")
-    .normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim()
-    .replace(/\\s+/g, " ");
+    .replace(/^\s*\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*/gm, "")
+    .replace(/^\s*\[(?:ti|ar|al|by|re|ve|length|offset):[^\]]*\]\s*/gim, "")
+    .replace(/^\s*\[(?:verse|chorus|bridge|intro|outro|pre-chorus|post-chorus)(?:\s+\d+)?\]\s*$/gim, "")
+    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    .replace(/\s+/g, " ");
 }
 
 function lyricsSimilarity(left, right) {
@@ -354,7 +354,6 @@ async function compareWithLyricsSources({ track, artist, album, duration, lyrics
     const matches = checks.filter(Boolean);
     if (!matches.length) return { confidence: 0, matches: [] };
     const average = matches.reduce((sum, match) => sum + match.confidence, 0) / matches.length;
-    // A single available source can contribute at most half the confidence.
     const sourceCoverage = Math.min(1, matches.length / 2);
     return {
       confidence: Math.round(average * sourceCoverage * 100) / 100,
