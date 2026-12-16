@@ -2122,9 +2122,7 @@ html[data-glass-mode="off"] .lyrics-controls [data-glass-host] :where(*) {
   z-index: -1;
   inset: 0;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse at 12% 4%, color-mix(in srgb, var(--lyrics-accent) 15%, transparent), transparent 34%),
-    radial-gradient(ellipse at 90% 38%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 38%);
+  background: color-mix(in srgb, var(--lyrics-accent) 3%, transparent);
 }
 .review-topbar {
   position: sticky;
