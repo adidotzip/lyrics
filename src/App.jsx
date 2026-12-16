@@ -22,6 +22,7 @@ import {
 import { dedupeRecentSongs } from "@/lib/recent";
 import { getDevicePerformanceProfile } from "@/lib/performance";
 import { validateCommunityLyrics } from "@/lib/community-lyrics.js";
+import ReviewDashboard from "@/components/ReviewDashboard.jsx";
 
 const RECENT_KEY = "adi-lyrics-recent-v1";
 const smoothTransition = { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] };
@@ -772,6 +773,7 @@ function albumThemeStyle(palette) {
 }
 
 function App() {
+  const isReviewRoute = window.location.pathname === "/review" || window.location.pathname === "/review/";
   const prefersReducedMotion = useReducedMotion();
   const performanceProfile = useMemo(getDevicePerformanceProfile, []);
   const transition = prefersReducedMotion ? { duration: 0.01 } : smoothTransition;
@@ -1366,9 +1368,12 @@ function App() {
         <button type="button" className="brand" onClick={goHome} aria-label="Lyrics home">
           <img src="/favicon.svg" alt="" />
         </button>
-        <GlassButton asChild size="sm" className="api-link" pull={false} icon={<AppIcon name="arrow_outward" size={14} />}>
-          <a href="/api">API</a>
-        </GlassButton>
+        <div className="topbar-actions">
+          {discordAuth.user?.isReviewer && <GlassButton asChild size="sm" className="api-link" pull={false} icon={<AppIcon name="shield_person" size={14} />}><a href="/review">Review</a></GlassButton>}
+          <GlassButton asChild size="sm" className="api-link" pull={false} icon={<AppIcon name="arrow_outward" size={14} />}>
+            <a href="/api">API</a>
+          </GlassButton>
+        </div>
       </motion.header>
       <div className="topbar-reveal-zone" aria-hidden="true" onPointerEnter={revealNav} />
 
