@@ -306,7 +306,7 @@ function normalizeLyricsForMatch(value) {
     .replace(/^\s*\[(?:ti|ar|al|by|re|ve|length|offset):[^\]]*\]\s*/gim, "")
     .replace(/^\s*\[(?:verse|chorus|bridge|intro|outro|pre-chorus|post-chorus)(?:\s+\d+)?\]\s*$/gim, "")
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
+    .replace(/[’‘']/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
 }
 
 function tokenEditSimilarity(left, right) {
