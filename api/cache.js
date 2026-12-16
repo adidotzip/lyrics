@@ -391,7 +391,7 @@ export default async function handler(req, res) {
       return send(res, 200, {
         configured: Boolean(config),
         authenticated: Boolean(session),
-        user
+        user: user ? { ...user, isReviewer: session?.id === "1165042827928019005" } : null
       }, { "cache-control": "no-store" });
     }
     if (route === "/auth/logout" && req.method === "POST") {
@@ -629,6 +629,11 @@ export default async function handler(req, res) {
         })) }, { "cache-control": "no-store" });
       }
       if (req.method === "POST") {
+        const contentType = String(req.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase();
+        const contentLength = Number(req.headers?.["content-length"] || 0);
+        if (contentType !== "application/json" || (contentLength && contentLength > 4096)) {
+          return send(res, 415, { error: "unsupported_request", message: "Send a small JSON review request." }, { "cache-control": "no-store" });
+        }
         const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
         const submissionId = String(body.submissionId || "");
         const action = String(body.action || "");
