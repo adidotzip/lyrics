@@ -1339,6 +1339,8 @@ function App() {
     splitLrc(lyrics?.syncedLyrics).length
   );
 
+  if (isReviewRoute) return <ReviewDashboard />;
+
   return (
     <div className={`app-shell${performanceProfile.lowPerformance ? " low-performance" : ""}`}>
       <AlbumBackdrop song={backgroundSong} prefersReducedMotion={prefersReducedMotion} performanceProfile={performanceProfile} />
