@@ -38,6 +38,7 @@ async function ensureSchema(db) {
 
 function normalized(value) {
   return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u0027\u2018\u2019]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
