@@ -299,32 +299,41 @@ function ensureCommunitySchema(db) {
 
 function normalizeLyricsForMatch(value) {
   return String(value || "")
-    .replace(/^\s*\[(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*/gm, "")
-    .replace(/^\s*\[(?:ti|ar|al|by|re|ve|length|offset):[^\]]*\]\s*/gim, "")
-    .replace(/^\s*\[(?:verse|chorus|bridge|intro|outro|pre-chorus|post-chorus)(?:\s+\d+)?\]\s*$/gim, "")
-    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
-    .replace(/\s+/g, " ");
+    .replace(/^\\uFEFF/, "")
+    .replace(/^\\s*\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]\\s*/gm, "")
+    .replace(/\\[(?:\\d{1,2}:)?\\d{1,2}:\\d{2}(?:[.:]\\d{1,3})?\\]/g, "")
+    .replace(/^\\s*\\[(?:ti|ar|al|by|re|ve|length|offset):[^\\]]*\\]\\s*/gim, "")
+    .replace(/^\\s*\\[(?:verse|chorus|bridge|intro|outro|pre-chorus|post-chorus)(?:\\s+\\d+)?\\]\\s*$/gim, "")
+    .normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().replace(/\\s+/g, " ");
 }
 
-function lyricsSimilarity(left, right) {
+function tokenEditSimilarity(left, right) {
   const a = normalizeLyricsForMatch(left).split(" ").filter(Boolean);
   const b = normalizeLyricsForMatch(right).split(" ").filter(Boolean);
   if (!a.length || !b.length) return 0;
-  if (a.join(" ") === b.join(" ")) return 1;
-  const counts = new Map();
-  for (const token of a) counts.set(token, (counts.get(token) || 0) + 1);
-  let overlap = 0;
-  for (const token of b) {
-    const count = counts.get(token) || 0;
-    if (count > 0) {
-      overlap += 1;
-      counts.set(token, count - 1);
-    }
+  if (a.length > 3000 || b.length > 3000) {
+    const counts = new Map();
+    for (const token of a) counts.set(token, (counts.get(token) || 0) + 1);
+    let overlap = 0;
+    for (const token of b) { const count = counts.get(token) || 0; if (count > 0) { overlap += 1; counts.set(token, count - 1); } }
+    return Math.max(0, Math.min(1, (2 * overlap) / (a.length + b.length)));
   }
-  return Math.max(0, Math.min(1, (2 * overlap) / (a.length + b.length)));
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const substitution = previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);
+      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, substitution);
+    }
+    previous = current;
+  }
+  return Math.max(0, 1 - previous[b.length] / Math.max(a.length, b.length));
 }
 
+export function lyricsSimilarity(left, right) {
+  return Math.round(tokenEditSimilarity(left, right) * 10000) / 10000;
+}
 async function compareWithLyricsSources({ track, artist, album, duration, lyrics }) {
   const params = new URLSearchParams({ track, artist, prefer: "plain" });
   if (album) params.set("album", album);
@@ -353,11 +362,12 @@ async function compareWithLyricsSources({ track, artist, album, duration, lyrics
     }));
     const matches = checks.filter(Boolean);
     if (!matches.length) return { confidence: 0, matches: [] };
-    const average = matches.reduce((sum, match) => sum + match.confidence, 0) / matches.length;
-    const sourceCoverage = Math.min(1, matches.length / 2);
+    const ranked = matches.map(match => ({ provider: match.provider, confidence: Math.max(0, Math.min(1, Number(match.confidence) || 0)) })).sort((a, b) => b.confidence - a.confidence);
+    const strongest = ranked.slice(0, 2);
+    const confidence = strongest.reduce((sum, match) => sum + match.confidence, 0) / strongest.length;
     return {
-      confidence: Math.round(average * sourceCoverage * 100) / 100,
-      matches: matches.map(match => ({ provider: match.provider, confidence: Math.round(match.confidence * 100) / 100 }))
+      confidence: Math.round(confidence * 100) / 100,
+      matches: ranked.map(match => ({ provider: match.provider, confidence: Math.round(match.confidence * 100) / 100 }))
     };
   } catch (error) {
     console.warn("Community lyrics source comparison failed:", error?.message || "unknown error");
@@ -548,7 +558,8 @@ export default async function handler(req, res) {
     const lyrics = validation.lyrics;
     const comparison = await compareWithLyricsSources({ track, artist, album, duration, lyrics });
     const confidence = comparison.confidence;
-    const autoAccepted = confidence === 1 && comparison.matches.length >= 2;
+    const strongMatches = comparison.matches.filter(match => match.confidence >= 0.94).length;
+    const autoAccepted = confidence >= 0.96 && strongMatches >= 2;
     const submissionStatus = autoAccepted ? "approved" : "pending";
     let db;
     try {
