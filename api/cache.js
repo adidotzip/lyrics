@@ -631,7 +631,8 @@ export default async function handler(req, res) {
       if (req.method === "POST") {
         const contentType = String(req.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase();
         const contentLength = Number(req.headers?.["content-length"] || 0);
-        if (contentType !== "application/json" || (contentLength && contentLength > 4096)) {
+        const parsedBodySize = Buffer.byteLength(JSON.stringify(req.body ?? {}));
+        if (contentType !== "application/json" || (contentLength && contentLength > 4096) || parsedBodySize > 4096) {
           return send(res, 415, { error: "unsupported_request", message: "Send a small JSON review request." }, { "cache-control": "no-store" });
         }
         const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
