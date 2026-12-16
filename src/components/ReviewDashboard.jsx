@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+function formatDate(value) {
+  if (!value) return "Date unavailable";
+  const date = new Date(value.endsWith("Z") ? value : value + "Z");
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(date);
+}
 
 function ReviewDashboard() {
   const [submissions, setSubmissions] = useState([]);
@@ -63,64 +72,92 @@ function ReviewDashboard() {
     }
   };
 
+  const pendingCount = submissions.length;
+  const averageConfidence = useMemo(() => {
+    if (!pendingCount) return null;
+    return Math.round(submissions.reduce((sum, item) => sum + Number(item.confidence || 0), 0) / pendingCount * 100);
+  }, [pendingCount, submissions]);
+
   return (
-    <div className="review-shell">
+    <main className="review-shell">
       <header className="review-header">
-        <a className="review-back" href="/" aria-label="Back to Adi Lyrics">←</a>
-        <div>
-          <span className="review-eyebrow">ADI LYRICS · MODERATION</span>
-          <h1>Review queue</h1>
-          <p>Check community lyrics before they become public.</p>
+        <a className="review-back" href="/" aria-label="Back to Adi Lyrics"><span aria-hidden="true">arrow_back</span></a>
+        <div className="review-heading-copy">
+          <span className="review-eyebrow"><span className="review-live-dot" /> PRIVATE WORKSPACE</span>
+          <h1>Community review</h1>
+          <p>Review contributions before they join the Adi Lyrics catalogue.</p>
         </div>
         <button className="review-refresh" type="button" onClick={() => loadQueue()} disabled={loading}>
-          <span aria-hidden="true">↻</span> Refresh
+          <span aria-hidden="true">refresh</span>{loading ? "Refreshing" : "Refresh"}
         </button>
       </header>
 
-      <section className="review-summary" aria-label="Queue summary">
-        <div><strong>{submissions.length}</strong><span>Pending submissions</span></div>
-        <p><span className="review-lock">◈</span> Private reviewer area · Actions are recorded</p>
+      <section className="review-summary" aria-label="Queue overview">
+        <div className="review-summary-main">
+          <span className="review-summary-label">WAITING FOR REVIEW</span>
+          <strong>{pendingCount}</strong>
+          <span>{pendingCount === 1 ? "submission" : "submissions"} in your queue</span>
+        </div>
+        <div className="review-summary-divider" />
+        <div className="review-summary-side">
+          <span className="review-summary-label">AVERAGE MATCH</span>
+          <strong>{averageConfidence === null ? "—" : averageConfidence + "%"}</strong>
+          <span>Reference-source similarity</span>
+        </div>
+        <div className="review-summary-secure"><span aria-hidden="true">verified_user</span><span>Owner-only access</span></div>
       </section>
 
-      {notice && <p className="review-notice" role="status">{notice}</p>}
+      {notice && <p className="review-notice" role="status"><span aria-hidden="true">check_circle</span>{notice}</p>}
       {error && <div className="review-error" role="alert"><strong>Unable to continue</strong><span>{error}</span>{error.includes("Access denied") && <a href="/api/auth/discord?return_to=%2Freview">Sign in with Discord</a>}</div>}
+
       {loading ? (
-        <div className="review-empty" role="status">Loading secure review queue…</div>
-      ) : !error && submissions.length === 0 ? (
-        <div className="review-empty"><span aria-hidden="true">✓</span><strong>All caught up</strong><p>There are no submissions waiting for review.</p></div>
+        <div className="review-empty" role="status"><span className="review-loading-mark" /><strong>Loading submissions</strong><p>Connecting to the private review queue.</p></div>
+      ) : !error && pendingCount === 0 ? (
+        <div className="review-empty"><span className="review-empty-icon" aria-hidden="true">done_all</span><strong>You're all caught up</strong><p>New community contributions will appear here.</p></div>
       ) : (
-        <div className="review-list">
-          {submissions.map(item => (
-            <article className="review-card" key={item.submission_id}>
-              <div className="review-card-heading">
-                <div><h2>{item.track}</h2><p>{item.artist}{item.album ? " · " + item.album : ""}</p></div>
-                <span className="review-confidence">{Math.round(Number(item.confidence || 0) * 100)}% confidence</span>
-              </div>
-              <div className="review-meta">
-                <span>By @{item.contributor_name || "anonymous"}</span>
-                <span>{item.created_at ? new Date(item.created_at + (item.created_at.endsWith("Z") ? "" : "Z")).toLocaleString() : "Date unavailable"}</span>
-              </div>
-              <div className="review-sources">
-                <span>Compared sources</span>
-                {(Array.isArray(item.matchedSources) ? item.matchedSources : []).length
-                  ? item.matchedSources.map(source => <span className="review-source" key={source}>{source}</span>)
-                  : <span className="review-source">No matching sources</span>}
-              </div>
-              <pre className="review-lyrics">{item.plain_lyrics}</pre>
-              <div className="review-actions">
-                <button type="button" className="review-reject" disabled={Boolean(busyId)} onClick={() => review(item.submission_id, "reject")}>
-                  Reject
-                </button>
-                <button type="button" className="review-approve" disabled={Boolean(busyId)} onClick={() => review(item.submission_id, "approve")}>
-                  {busyId === item.submission_id ? "Saving…" : "Approve lyrics"}
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
+        <section className="review-list" aria-label="Pending submissions">
+          <div className="review-list-heading"><div><span className="review-eyebrow">INCOMING CONTRIBUTIONS</span><h2>Needs your attention</h2></div><span>{pendingCount} pending</span></div>
+          {submissions.map(item => {
+            const confidence = Math.max(0, Math.min(100, Math.round(Number(item.confidence || 0) * 100)));
+            const sources = Array.isArray(item.matchedSources) ? item.matchedSources : [];
+            return (
+              <article className="review-card" key={item.submission_id}>
+                <div className="review-card-heading">
+                  <div className="review-track-copy"><span className="review-track-kicker">TRACK CONTRIBUTION</span><h3>{item.track}</h3><p>{item.artist}{item.album ? " · " + item.album : ""}</p></div>
+                  <div className="review-confidence" data-confidence={confidence >= 90 ? "high" : confidence >= 65 ? "medium" : "low"}>
+                    <strong>{confidence}%</strong><span>match score</span>
+                  </div>
+                </div>
+                <div className="review-meta">
+                  <span><span aria-hidden="true">person</span> @{item.contributor_name || "anonymous"}</span>
+                  <span><span aria-hidden="true">schedule</span> {formatDate(item.created_at)}</span>
+                </div>
+                <div className="review-sources">
+                  <span className="review-section-label">REFERENCE SOURCES</span>
+                  <div>{sources.length ? sources.map(source => <span className="review-source" key={source}>{source}</span>) : <span className="review-source is-muted">No source match</span>}</div>
+                </div>
+                <details className="review-lyrics-details">
+                  <summary><span>Submitted lyrics</span><span>View text <span aria-hidden="true">expand_more</span></span></summary>
+                  <pre className="review-lyrics">{item.plain_lyrics}</pre>
+                </details>
+                <div className="review-actions">
+                  <span className="review-action-hint">Check the text before publishing.</span>
+                  <div>
+                    <button type="button" className="review-reject" disabled={Boolean(busyId)} onClick={() => review(item.submission_id, "reject")}>
+                      {busyId === item.submission_id ? "Saving…" : "Reject"}
+                    </button>
+                    <button type="button" className="review-approve" disabled={Boolean(busyId)} onClick={() => review(item.submission_id, "approve")}>
+                      {busyId === item.submission_id ? "Saving…" : "Approve lyrics"}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </section>
       )}
-      <footer className="review-footer">Protected by Discord sign-in and server-side reviewer authorization.</footer>
-    </div>
+      <footer className="review-footer"><span aria-hidden="true">lock</span> Protected by Discord authentication and server-side reviewer authorization.</footer>
+    </main>
   );
 }
 
