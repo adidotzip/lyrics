@@ -1635,7 +1635,7 @@ function App() {
                             />
                           </GlassCard>
                           <div className="community-lyrics-meta">
-                            <span>{contributionLyrics.length.toLocaleString()} characters · {contributionLyrics.trim() ? contributionLyrics.trim().split(/\\n+/).length : 0} lines</span><span>Plain text · LRC · TTML · SRT · VTT · JSON · YAML</span>
+                            <span>{contributionLyrics.length.toLocaleString()} characters · {contributionLyrics.trim() ? contributionLyrics.trim().split(/\n+/).length : 0} lines</span><span>Plain text · LRC · TTML · SRT · VTT · JSON · YAML</span>
                           </div>
                           {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
                           {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
