@@ -1553,7 +1553,7 @@ function App() {
                           <div className="community-lyrics-icon"><AppIcon name="lyrics" size={21} /></div>
                           <div>
                             <GlassDialogTitle>Add lyrics</GlassDialogTitle>
-                            <GlassDialogDescription>Contribute lyrics for this track. We’ll check the format before saving.</GlassDialogDescription>
+                            <GlassDialogDescription>Add the lyrics for this recording. Formatting and reference matches are checked before publication.</GlassDialogDescription>
                           </div>
                         </div>
                         <div className="community-lyrics-track">
@@ -1615,11 +1615,11 @@ function App() {
                             )}
                           </div>
                           <div className="community-lyrics-field-heading">
-                            <label htmlFor="community-lyrics">Lyrics</label>
+                            <label htmlFor="community-lyrics">Your lyrics</label>
                             <span className={`community-lyrics-format${contributionLyrics.trim() && contributionValidation.valid ? " is-detected" : ""}`}>
                               {contributionLyrics.trim() && contributionValidation.valid
                                 ? `DETECTED · ${contributionValidation.format === "plain" ? "PLAIN TEXT" : contributionValidation.format.toUpperCase()}`
-                                : "AUTO"}
+                                 : "AUTO-DETECT"}
                             </span>
                           </div>
                           <GlassCard className="community-lyrics-input-glass relative w-full rounded-[18px]">
@@ -1635,12 +1635,12 @@ function App() {
                             />
                           </GlassCard>
                           <div className="community-lyrics-meta">
-                            <span>{contributionLyrics.length.toLocaleString()} characters</span>
+                            <span>{contributionLyrics.length.toLocaleString()} characters · {contributionLyrics.trim() ? contributionLyrics.trim().split(/\\n+/).length : 0} lines</span><span>Plain text · LRC · TTML · SRT · VTT · JSON · YAML</span>
                           </div>
                           {contributionLyrics.trim() && !contributionValidation.valid && <p className="community-lyrics-validation" role="alert">{contributionValidation.message}</p>}
                           {contributionMessage && <p className="community-lyrics-message" role="status">{contributionMessage}</p>}
                           <GlassDialogFooter className="community-lyrics-footer">
-                            <GlassDialogClose type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
+                            <GlassDialogClose className="community-lyrics-cancel" type="button" onClick={() => setContributeOpen(false)}>Cancel</GlassDialogClose>
                             <GlassButton
                               className="community-lyrics-submit"
                               material="tinted"
