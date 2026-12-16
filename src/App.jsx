@@ -1675,6 +1675,15 @@ function App() {
           </motion.div>
         )}
       </AnimatePresence>
+      <AnimatePresence>
+        {!contributeOpen && contributionMessage && (
+          <motion.div className="community-submit-toast" role="status" initial={{ opacity: 0, y: 14, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .98 }} transition={smoothTransition}>
+            <AppIcon name="check_circle" size={18} />
+            <span>{contributionMessage}</span>
+            <button type="button" aria-label="Dismiss notification" onClick={() => setContributionMessage("")}><AppIcon name="close" size={18} /></button>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <footer className="footer">
         <a href="https://github.com/adidotzip/lyrics" target="_blank" rel="noreferrer">Open source</a>
         <span>Made with &lt;3 adi</span>
