@@ -83,7 +83,7 @@ function ReviewDashboard() {
       </section>
 
       {notice && <p className="review-notice" role="status">{notice}</p>}
-      {error && <div className="review-error" role="alert"><strong>Unable to continue</strong><span>{error}</span></div>}
+      {error && <div className="review-error" role="alert"><strong>Unable to continue</strong><span>{error}</span>{error.includes("Access denied") && <a href="/api/auth/discord?return_to=%2Freview">Sign in with Discord</a>}</div>}
       {loading ? (
         <div className="review-empty" role="status">Loading secure review queue…</div>
       ) : !error && submissions.length === 0 ? (
