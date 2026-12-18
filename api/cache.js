@@ -378,6 +378,9 @@ async function compareWithLyricsSources({ track, artist, album, duration, lyrics
 
 function send(res, status, payload, headers = {}) {
   res.statusCode = status;
+  res.setHeader("access-control-allow-origin", "*");
+  res.setHeader("access-control-allow-methods", "GET, OPTIONS");
+  res.setHeader("access-control-allow-headers", "content-type");
   res.setHeader("content-type", "application/json; charset=utf-8");
   res.setHeader("cache-control", "public, max-age=60, stale-while-revalidate=300");
   for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
@@ -386,6 +389,13 @@ function send(res, status, payload, headers = {}) {
 
 export default async function handler(req, res) {
   const url = new URL(req.url, "https://lyrics.adi.rest");
+  if (req.method === "OPTIONS" && ["/api/lyrics", "/lyrics", "/api/search", "/search"].includes(url.pathname)) {
+    res.statusCode = 204;
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-methods", "GET, OPTIONS");
+    res.setHeader("access-control-allow-headers", "content-type");
+    return res.end();
+  }
   const authRoute = url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/auth/");
   if (authRoute) {
     const route = url.pathname.replace(/^\/api/, "");
