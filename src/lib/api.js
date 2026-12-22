@@ -148,7 +148,11 @@ async function request(path, { signal } = {}) {
   } catch {
     throw new Error("The API returned an unreadable response.");
   }
-  if (!response.ok) throw new Error(payload?.message || payload?.error || "Request failed (" + response.status + ").");
+  if (!response.ok) {
+    const error = new Error(payload?.message || payload?.error || "Request failed (" + response.status + ").");
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }
 
@@ -247,6 +251,27 @@ export function submitCommunityLyrics(song, lyrics, contributorName) {
 
 export function getDiscordSession(signal) {
   return request("/api/auth/session", { signal });
+}
+
+export function getReviewQueue(signal) {
+  return request("/api/community-lyrics/review", { signal });
+}
+
+export function reviewCommunitySubmission(submissionId, action) {
+  return fetch(API_BASE + "/api/community-lyrics/review", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ submissionId, action })
+  }).then(async response => {
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(payload?.message || payload?.error || "Request failed (" + response.status + ").");
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
+  });
 }
 
 export function discordSignInUrl(returnTo = "/") {

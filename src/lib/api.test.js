@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   artworkUrl, cacheDynamicArtwork, cacheSongArtworks, getAlbumTracks, getArtistAlbums, getCachedDynamicArtwork,
-  getCachedSongArtwork, getDynamicArtwork, getLyrics, getSongMetadata, normalizeSong, readLyricsPayload,
-  searchMusic, splitLrc, songFromPath, songPath, submitCommunityLyrics
+  getCachedSongArtwork, getDynamicArtwork, getLyrics, getReviewQueue, getSongMetadata, normalizeSong, readLyricsPayload,
+  reviewCommunitySubmission, searchMusic, splitLrc, songFromPath, songPath, submitCommunityLyrics
 } from "./api.js";
 
 test("builds concise encoded song paths and reads them back", () => {
@@ -222,6 +222,40 @@ test("dynamic artwork lookup requests the API with artist, album, and track", as
     assert.equal(url.searchParams.get("artist"), "Artist");
     assert.equal(url.searchParams.get("album"), "Album Name");
     assert.equal(url.searchParams.get("title"), "Track Name");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+test("review workspace requests use the shared API base", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url: String(url), options });
+    return new Response(JSON.stringify({ submissions: [], ok: true }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  };
+
+  try {
+    await getReviewQueue();
+    await reviewCommunitySubmission("submission-1", "approve");
+    assert.equal(requests[0].url, "/api/community-lyrics/review");
+    assert.equal(requests[1].url, "/api/community-lyrics/review");
+    assert.equal(requests[1].options.method, "POST");
+    assert.deepEqual(JSON.parse(requests[1].options.body), { submissionId: "submission-1", action: "approve" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("API errors keep their HTTP status for callers", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "forbidden" }), {
+    status: 403, headers: { "content-type": "application/json" }
+  });
+
+  try {
+    await assert.rejects(getReviewQueue(), error => error.status === 403);
   } finally {
     globalThis.fetch = originalFetch;
   }

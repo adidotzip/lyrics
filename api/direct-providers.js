@@ -7,6 +7,19 @@ function firstString(...values) {
   return null;
 }
 
+// LRC timestamps are [mm:ss.cc]. Formatting the fractional part as a raw
+// division result produced invalid stamps such as [00:012.3] whenever the
+// centiseconds ended in zero, so pad minutes, seconds and centiseconds apart.
+export function formatLrcTimestamp(milliseconds) {
+  const value = Number(milliseconds);
+  if (!Number.isFinite(value)) return null;
+  const centiseconds = Math.max(0, Math.floor(value / 10));
+  const minutes = Math.floor(centiseconds / 6000);
+  const seconds = Math.floor((centiseconds % 6000) / 100);
+  const fraction = centiseconds % 100;
+  return `[${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(fraction).padStart(2, "0")}]`;
+}
+
 function makeLrc(lines) {
   if (!Array.isArray(lines)) return null;
   const output = [];
@@ -14,8 +27,8 @@ function makeLrc(lines) {
     const time = Number(line?.startTimeMs ?? line?.timeMs ?? line?.time);
     const words = firstString(line?.words, line?.text, line?.lineLyric);
     if (!Number.isFinite(time) || !words) continue;
-    const cs = Math.floor(time / 10);
-    output.push(`[${String(Math.floor(cs / 6000)).padStart(2, "0")}:${String((cs % 6000) / 100).padStart(5, "0")}]${words}`);
+    const stamp = formatLrcTimestamp(time);
+    if (stamp) output.push(`${stamp}${words}`);
   }
   return output.length ? output.join("\n") : null;
 }
@@ -227,8 +240,8 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
             const seconds = Number(row.time);
             const text = firstString(row.lineLyric, row.lyric);
             if (!Number.isFinite(seconds) || !text) return null;
-            const centiseconds = Math.floor(seconds * 100);
-            return `[${String(Math.floor(centiseconds / 6000)).padStart(2, "0")}:${String((centiseconds % 6000) / 100).padStart(5, "0")}]${text}`;
+            const stamp = formatLrcTimestamp(seconds * 1000);
+            return stamp ? `${stamp}${text}` : null;
           }).filter(Boolean).join("\n") : "";
           if (!lrc) return [];
           return normalizeMany({
@@ -364,8 +377,8 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
                 const seconds = Number(line?.time?.total);
                 const words = firstString(line?.text);
                 if (!Number.isFinite(seconds) || !words) return "";
-                const cs = Math.floor(seconds * 100);
-                return `[${String(Math.floor(cs / 6000)).padStart(2, "0")}:${String((cs % 6000) / 100).padStart(5, "0")}]${words}`;
+                const stamp = formatLrcTimestamp(seconds * 1000);
+                return stamp ? `${stamp}${words}` : "";
               }).filter(Boolean).join("\n");
             } catch {}
           }
@@ -409,8 +422,11 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
           const rows = shelf?.musicShelfRenderer?.contents || [];
           for (const row of rows) {
             const renderer = row?.musicResponsiveListItemRenderer;
-            const id = firstString(renderer?.playlistItemData?.playlistSetVideoId,
-              renderer?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playEndpoint?.watchEndpoint?.videoId);
+            // playlistSetVideoId identifies an entry inside a playlist, not a
+            // playable video. The watch endpoint is the only valid videoId here.
+            const id = firstString(
+              renderer?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playEndpoint?.watchEndpoint?.videoId,
+              renderer?.playlistItemData?.videoId);
             if (id) videoIds.push(id);
           }
         }

@@ -325,6 +325,8 @@ main { position: relative; }
 .state-panel > .material-symbol { margin-bottom: 13px; color: var(--faint); }
 .state-panel h3 { margin: 0 0 7px; color: var(--text); font-size: 16px; letter-spacing: -.025em; }
 .state-panel p { max-width: 380px; margin: 0; font-size: 12px; line-height: 1.6; }
+.not-found-path { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95em; overflow-wrap: anywhere; }
+.not-found-home { margin-top: 18px; }
 .state-error > .material-symbol { color: #c67882; }
 .text-action {
   display: inline-flex;
@@ -420,6 +422,16 @@ main { position: relative; }
 }
 .lyrics-mode-control { display: flex; justify-content: flex-start; margin: 0; }
 .lyrics-source-toolbar { display: flex; justify-content: flex-end; margin: 0; }
+.lyrics-inline-error {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .07);
+  color: rgba(255, 255, 255, .82);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .lyrics-source-trigger {
   height: 36px !important;
   gap: 7px !important;

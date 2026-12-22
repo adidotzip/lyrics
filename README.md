@@ -15,7 +15,7 @@ npm install
 npm run dev
 ```
 
-The Vite app uses the existing API endpoints for Apple catalog search, current charts, and lyrics. Local frontend requests are proxied to `https://lyrics.adi.rest`. See [APP.md](./APP.md) for build, deployment, and frontend details.
+The Vite app uses the existing API endpoints for Apple catalog search, current charts, and lyrics. Local frontend requests are proxied to `https://lyrics.adi.rest` by default. To run the frontend and API together on your own machine, see [Run locally / self-host](#run-locally--self-host) below. See [APP.md](./APP.md) for build, deployment, and frontend details.
 
 <img width="1582" height="1035" alt="Screenshot 2026-12-05 at 09 44 15" src="https://github.com/user-attachments/assets/26966525-17d7-47da-b7d5-4c6981ba16c1" />
 <img width="1582" height="1035" alt="Screenshot 2026-12-05 at 09 44 37" src="https://github.com/user-attachments/assets/e1f23c91-dd80-441d-905c-7129940f527a" />
@@ -28,7 +28,7 @@ The Vite app uses the existing API endpoints for Apple catalog search, current c
 
 The deployed website and public API share the same server-side Turso cache. Successful lyrics responses are stored by song identity and requested format, so a song opened on the website is cached for later API callers too. Popular Apple Music chart responses are cached for 20 minutes. Cache hits include `cached: true` and an `x-lyrics-cache: HIT` or `x-music-chart-cache: HIT` response header.
 
-Set the existing Vercel environment variable `T` to the Turso database auth token. The database URL is configured in `api/cache.js`. If Turso is unavailable or not configured, requests continue through the normal provider/catalog flow without caching.
+Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` for a hosted Turso database, or just `TURSO_DATABASE_URL=file:./data/adi-lyrics.db` for a local SQLite file (no token required). The original Vercel deployment variable `T` is still accepted as the token; when only `T` is set, the upstream database URL remains the default. If storage is unavailable or not configured, requests continue through the normal provider/catalog flow without caching.
 
 ## Lyrics providers
 
@@ -53,7 +53,7 @@ These adapters call their respective upstream services directly. No request is r
 
 ### Additional provider configuration
 
-Apple Music direct lyrics are optional. Add your own Apple Music developer token in Vercel:
+Apple Music direct lyrics are optional. Add your own Apple Music developer token to the deployment environment (Vercel environment variables or `.env` when self-hosting):
 
 ```env
 APPLE_MUSIC_DEVELOPER_TOKEN=your_developer_token
@@ -70,7 +70,7 @@ The provider still attempts direct anonymous access first. Keep cookies and deve
 
 ### Deezer provider configuration
 
-Deezer's direct lyrics endpoint requires a logged-in Deezer web-player session. Add your own ARL cookie in Vercel:
+Deezer's direct lyrics endpoint requires a logged-in Deezer web-player session. Add your own ARL cookie to the deployment environment:
 
 ```env
 DEEZER_ARL=your_deezer_arl_cookie
@@ -84,7 +84,7 @@ Genius is not enabled as a lyrics provider. Its official API returns song metada
 
 ### Spotify provider configuration
 
-The Spotify adapter obtains short-lived Web Player credentials automatically when Spotify permits it. If Spotify restricts guest access, you can optionally provide `SPOTIFY_COOKIES` as a server-side Vercel environment variable. Never expose cookies or access tokens in frontend code or public responses. The adapter also accepts `SPOTIFY_ACCESS_TOKEN` and `SPOTIFY_CLIENT_TOKEN` for deployments that manage short-lived credentials externally; these values expire and must be rotated. Spotify's Web Player lyrics endpoint is undocumented and is not part of the public Spotify Web API, so availability can change.
+The Spotify adapter obtains short-lived Web Player credentials automatically when Spotify permits it. If Spotify restricts guest access, you can optionally provide `SPOTIFY_COOKIES` as a server-side environment variable. Never expose cookies or access tokens in frontend code or public responses. The adapter also accepts `SPOTIFY_ACCESS_TOKEN` and `SPOTIFY_CLIENT_TOKEN` for deployments that manage short-lived credentials externally; these values expire and must be rotated. Spotify's Web Player lyrics endpoint is undocumented and is not part of the public Spotify Web API, so availability can change.
 ## Endpoints
 
 ### Get lyrics
@@ -259,16 +259,43 @@ The API uses the song title and any available artist, album, duration and ISRC i
 
 LRCLIB can also return a `lyricsfile` with word timing. The API preserves that field, but it doesn't currently convert it into the normalized TTML format, so you'll need a compatible parser if you want to use it.
 
-## Run locally
+## Run locally / self-host
 
-You need Node.js 20 or newer.
+You need Node.js 20 or newer. The repository contains both the Vite frontend and the Node API, so it runs on a PC, VPS or any Node host without Vercel.
 
 ```sh
 npm install
+cp .env.example .env   # optional; on Windows: Copy-Item .env.example .env
+npm run build
 npm start
 ```
 
-To deploy it, connect the repository to Vercel.
+Open http://localhost:3000. `npm start` serves the built frontend and routes `/api/*` using the same rewrite table as `vercel.json`.
+
+- **Lyrics search works without any keys.** `.env.example` uses a local SQLite file (`TURSO_DATABASE_URL=file:./data/adi-lyrics.db`) for the lyrics cache and community features, so no Turso account or auth token is needed. If storage is not configured, lookups still work but caching and community submissions are skipped.
+- Optional provider credentials (`APPLE_MUSIC_DEVELOPER_TOKEN`, `DEEZER_ARL`, `YT_MUSIC_COOKIES`, Spotify tokens) can be added to `.env`.
+- `PORT` and `HOST` control the listener (defaults `3000` and `0.0.0.0`). Put an HTTPS reverse proxy in front for public deployments.
+- **Discord sign-in and the review workspace are optional.** Set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI` and `DISCORD_SESSION_SECRET` (32+ characters). Loopback HTTP redirect URIs such as `http://localhost:3000/api/auth/discord/callback` are accepted for local testing; remote hosts must use HTTPS. `REVIEWER_DISCORD_IDS` is a comma-separated list of Discord user IDs allowed to review submissions and defaults to the upstream maintainer.
+- To use Turso instead of a local file, set `TURSO_DATABASE_URL=libsql://...` and `TURSO_AUTH_TOKEN=...`. Deployments that only set the legacy Vercel variable `T` keep using the original database.
+
+For frontend hot reload, keep `npm start` running in one terminal and point Vite at it in another:
+
+```sh
+npm run dev                                            # proxies /api to https://lyrics.adi.rest by default
+LYRICS_API_ORIGIN=http://localhost:3000 npm run dev    # macOS/Linux: use the local API
+$env:LYRICS_API_ORIGIN="http://localhost:3000"; npm run dev   # PowerShell
+```
+
+To benchmark lyrics resolution against the running server:
+
+```sh
+npm run bench
+node scripts/bench-lyrics.mjs --base http://localhost:3000 "Blinding Lights|The Weeknd"
+```
+
+Cache hits are labelled in the output because they skip the provider fan-out; use a fresh database or uncached songs for resolver latency.
+
+To deploy on Vercel, connect the repository and set the same environment variables there. Any host that can run `npm run build && npm start` works too.
 
 ## Notes
 

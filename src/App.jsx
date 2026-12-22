@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import Kawarp from "@kawarp/react";
 import { GlassButton, GlassCard, GlassTabs } from "@/components/liquid-glass";
 import {
@@ -22,7 +22,8 @@ import {
 import { dedupeRecentSongs } from "@/lib/recent";
 import { getDevicePerformanceProfile } from "@/lib/performance";
 import { validateCommunityLyrics } from "@/lib/community-lyrics.js";
-import ReviewDashboard from "@/components/ReviewDashboard.jsx";
+
+const ReviewDashboard = lazy(() => import("@/components/ReviewDashboard.jsx"));
 
 const RECENT_KEY = "adi-lyrics-recent-v1";
 const smoothTransition = { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] };
@@ -806,6 +807,7 @@ function App() {
   const [discordAuthMessage, setDiscordAuthMessage] = useState("");
   const contributionValidation = useMemo(() => validateCommunityLyrics(contributionLyrics), [contributionLyrics]);
   const [page, setPage] = useState("home");
+  const [notFoundPath, setNotFoundPath] = useState("");
   const [navHidden, setNavHidden] = useState(false);
   const [returnPage, setReturnPage] = useState("home");
   const [lastQuery, setLastQuery] = useState("");
@@ -1130,8 +1132,6 @@ function App() {
     controller.provider = provider;
     controller.prefer = prefer;
     lyricsAbort.current = controller;
-    setLyricsSource(provider);
-    setLyrics(null);
     setLyricsProviderStatuses([]);
     setLyricsError("");
     setLyricsBusy(true);
@@ -1139,8 +1139,12 @@ function App() {
       const data = await getLyrics(normalized, controller.signal, provider, prefer);
       setLyricsProviderStatuses(Array.isArray(data?.providerStatuses) ? data.providerStatuses : []);
       const match = readLyricsPayload(data);
-      setLyrics(match);
-      setLyricsSource(match?.provider || provider);
+      if (match) {
+        setLyrics(match);
+        setLyricsSource(match.provider || provider);
+      } else if (!provider) {
+        setLyricsSource("");
+      }
       if (provider) {
         if (match?.provider) {
           setLyricsSources(previous => previous.includes(match.provider) ? previous : [...previous, match.provider]);
@@ -1169,6 +1173,9 @@ function App() {
     if (pageRef.current !== "lyrics") setReturnPage(pageRef.current === "search" ? "search" : "home");
     setQuery("");
     setSelectedSong(normalized);
+    setLyrics(null);
+    setLyricsError("");
+    setLyricsSource("");
     setLyricsSources([]);
     setLyricsProviderStatuses([]);
     setPage("lyrics");
@@ -1243,7 +1250,10 @@ function App() {
       } else {
         searchAbort.current?.abort();
         lyricsAbort.current?.abort();
-        setPage("home");
+        const pathname = window.location.pathname;
+        const unknownPath = pathname !== "/" && pathname !== "";
+        setNotFoundPath(unknownPath ? pathname : "");
+        setPage(unknownPath ? "not-found" : "home");
         setSelectedSong(null);
         setLyrics(null);
         setQuery("");
@@ -1259,6 +1269,7 @@ function App() {
     lyricsAbort.current?.abort();
     songMetadataAbort.current?.abort();
     setPage("home");
+    setNotFoundPath("");
     setSelectedSong(null);
     setLyrics(null);
     setLyricsError("");
@@ -1341,7 +1352,11 @@ function App() {
     splitLrc(lyrics?.syncedLyrics).length
   );
 
-  if (isReviewRoute) return <ReviewDashboard />;
+  if (isReviewRoute) return (
+    <Suspense fallback={<main className="review-shell"><div className="review-state"><span className="review-spinner" /><strong>Loading review workspace</strong><p>Preparing the moderation tools.</p></div></main>}>
+      <ReviewDashboard />
+    </Suspense>
+  );
 
   return (
     <div className={`app-shell${performanceProfile.lowPerformance ? " low-performance" : ""}`}>
@@ -1475,6 +1490,17 @@ function App() {
             </motion.section>
           )}
 
+          {page === "not-found" && (
+            <motion.section key="not-found" className="home-view" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }} transition={transition}>
+              <div className="state-panel">
+                <AppIcon name="explore_off" size={30} />
+                <h3>Page not found</h3>
+                <p>There is nothing at <span className="not-found-path">{notFoundPath || "this address"}</span>. It may have moved, or the link may be mistyped.</p>
+                <GlassButton className="not-found-home" size="sm" type="button" onClick={goHome} icon={<AppIcon name="arrow_back" size={14} />} iconPosition="start">Back to discover</GlassButton>
+              </div>
+            </motion.section>
+          )}
+
           {page === "lyrics" && selectedSong && (
             <motion.section key="lyrics" className="lyrics-view" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -2 }} transition={transition}>
               <GlassButton size="sm" className="back-link lyrics-back" type="button" onClick={goBackToResults} icon={<AppIcon name="arrow_back" size={14} />} iconPosition="start">{returnPage === "search" ? "Back to results" : "Discover"}</GlassButton>
@@ -1513,6 +1539,11 @@ function App() {
                       />
                     </div>
                   )}
+                  {!lyricsBusy && lyricsError && lyrics && (
+                    <p className="lyrics-inline-error" role="alert">
+                      {lyricsError} Showing the previous lyrics.
+                    </p>
+                  )}
                   {!lyricsBusy && !lyrics && selectedSong && (
                     <div className={`lyrics-empty${lyricsError ? " lyrics-empty-error" : ""}`} role={lyricsError ? "alert" : "status"}>
                       <AppIcon name={lyricsError ? "error_outline" : "album"} size={30} />
@@ -1528,7 +1559,7 @@ function App() {
                       </div>
                     </div>
                   )}
-                  {!lyricsBusy && !lyricsError && lyrics && (
+                  {!lyricsBusy && lyrics && (
                     <motion.div
                       className="lyrics-body"
                       initial={{ opacity: 0, y: 12 }}
@@ -1666,15 +1697,6 @@ function App() {
         </AnimatePresence>
       </main>
 
-      <AnimatePresence>
-        {!contributeOpen && contributionMessage && (
-          <motion.div className="community-submit-toast" role="status" initial={{ opacity: 0, y: 14, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .98 }} transition={smoothTransition}>
-            <AppIcon name="check_circle" size={18} />
-            <span>{contributionMessage}</span>
-            <button type="button" aria-label="Dismiss notification" onClick={() => setContributionMessage("")}><AppIcon name="close" size={18} /></button>
-          </motion.div>
-        )}
-      </AnimatePresence>
       <AnimatePresence>
         {!contributeOpen && contributionMessage && (
           <motion.div className="community-submit-toast" role="status" initial={{ opacity: 0, y: 14, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .98 }} transition={smoothTransition}>

@@ -353,3 +353,13 @@ test("Apple song and album lookup routes accept their mapped entities", async ()
     globalThis.fetch = originalFetch;
   }
 });
+
+test("API root returns a service index instead of a missing-query error", async () => {
+  const response = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
+  await handler({ method: "GET", url: "/api" }, response);
+  assert.equal(response.statusCode, 200);
+  const payload = JSON.parse(response.body);
+  assert.equal(payload.api, "Adi Lyrics");
+  assert.ok(Array.isArray(payload.providers) && payload.providers.includes("lrclib"));
+  assert.ok(payload.endpoints.includes("/api/health"));
+});
