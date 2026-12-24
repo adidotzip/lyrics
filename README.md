@@ -1,38 +1,45 @@
 # Adi Lyrics
 
-Adi Lyrics is my lyrics API. It searches different lyrics providers and returns one result in a consistent format, so apps using it don't have to handle every provider separately.
+Lyrics hunting, minus the 47 browser tabs.
+
+Adi Lyrics is my lyrics API. It checks a bunch of lyrics sources and gives apps one consistent result, so they don't have to learn every provider's quirks. One API, less headache.
 
 API: https://lyrics.adi.rest/
 
-https://github.com/user-attachments/assets/303dcc27-ad83-4d56-988e-97ffb64799a2
+<img width="851" height="315" alt="the end (Facebook Cover)" src="https://github.com/user-attachments/assets/d8287794-7dac-4564-b443-843f48dfdd14" />
 
-## Web app
 
-This repository also includes the Adi Lyrics music discovery and lyrics-reading web app.
+## The web app
+
+There's a music discovery and lyrics-reading web app in this repo too. Because sometimes you want to find a song, not just stare at an API response.
 
 ```sh
 npm install
 npm run dev
 ```
 
-The Vite app uses the existing API endpoints for Apple catalog search, current charts, and lyrics. Local frontend requests are proxied to `https://lyrics.adi.rest` by default. To run the frontend and API together on your own machine, see [Run locally / self-host](#run-locally--self-host) below. See [APP.md](./APP.md) for build, deployment, and frontend details.
+The Vite app uses the existing API endpoints for Apple catalog search, charts, and lyrics. By default, local frontend requests go to `https://lyrics.adi.rest`.
 
-<img width="1582" height="1035" alt="Screenshot 2026-12-05 at 09 44 15" src="https://github.com/user-attachments/assets/26966525-17d7-47da-b7d5-4c6981ba16c1" />
-<img width="1582" height="1035" alt="Screenshot 2026-12-05 at 09 44 37" src="https://github.com/user-attachments/assets/e1f23c91-dd80-441d-905c-7129940f527a" />
+Want to run the frontend and API together on your own machine? Check [Run locally / self-host](#run-locally--self-host). For build and deployment details, see [APP.md](./APP.md).
+
+<img width="1582" height="1035" alt="Screenshot 2026-12-24 at 14 19 45" src="https://github.com/user-attachments/assets/5a51a02b-ce3b-4980-ba3e-6af02643c81d" />
+<img width="3164" height="2070" alt="image" src="https://github.com/user-attachments/assets/205c9c55-da55-471b-a5e7-b743025431fb" />
 
 ---
 **Please see: https://www.adi.rest/tos && https://www.adi.rest/privacy**
 (The public lyrics API stores fetched lyrics in a database. Community submissions can be anonymous; signed-in contributors may include a display name. Discord account IDs are used only to verify the signed-in session and are not stored with submissions. For API-use concerns, contact `im.adityasingh@icloud.com`.)
 
-## Turso caching
+## Turso caching (aka: don't fetch the same thing forever)
 
-The deployed website and public API share the same server-side Turso cache. Successful lyrics responses are stored by song identity and requested format, so a song opened on the website is cached for later API callers too. Popular Apple Music chart responses are cached for 20 minutes. Cache hits include `cached: true` and an `x-lyrics-cache: HIT` or `x-music-chart-cache: HIT` response header.
+The website and public API share a server-side Turso cache. Once lyrics are fetched successfully, they're saved by song identity and requested format. So if someone opens a song on the website, the API can reuse that result later. No need to ask the internet the same question 500 times.
 
-Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` for a hosted Turso database, or just `TURSO_DATABASE_URL=file:./data/adi-lyrics.db` for a local SQLite file (no token required). The original Vercel deployment variable `T` is still accepted as the token; when only `T` is set, the upstream database URL remains the default. If storage is unavailable or not configured, requests continue through the normal provider/catalog flow without caching.
+Popular Apple Music charts are cached for 20 minutes. Cache hits include `cached: true` and an `x-lyrics-cache: HIT` or `x-music-chart-cache: HIT` response header.
 
-## Lyrics providers
+Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` for a hosted Turso database, or just `TURSO_DATABASE_URL=file:./data/adi-lyrics.db` for a local SQLite file (no token required). The original Vercel deployment variable `T` is still accepted as the token; when only `T` is set, the upstream database URL remains the default. If storage isn't configured or is having a bad day, requests still use the normal provider/catalog flow. They'll just skip caching.
 
-The API checks multiple sources, including:
+## Where the lyrics come from
+
+The API checks a whole lineup of sources, including:
 
 - [lrc.red](https://lrc.red/)
 - [lrcMUX](https://lrcmux.dev/)
@@ -49,24 +56,28 @@ The API checks multiple sources, including:
 - [Lyrics.ovh](https://lyrics.ovh/) as a plain-text source
 - [Popcat](https://api.popcat.xyz/v2/lyrics) as a fallback
 
-These adapters call their respective upstream services directly. No request is routed through a third-party lyrics aggregator or proxy. Some providers use undocumented or web-client endpoints and can change, rate-limit, or restrict access. Each adapter is isolated so a failing provider does not stop the others. Shazam is a music-recognition/metadata service rather than an independent lyrics source. Tidal and Deezer do not currently expose a reliable, unauthenticated direct lyrics endpoint for this API, so they are not advertised as active lyrics providers.
+Each adapter talks directly to its own provider. No third-party lyrics aggregator or proxy sits in the middle.
 
-### Additional provider configuration
+Some providers use undocumented or web-client endpoints, which means they can change, rate-limit us, or shut the door whenever they feel like it. Each adapter is kept separate, so one provider failing doesn't take the whole API down with it.
 
-Apple Music direct lyrics are optional. Add your own Apple Music developer token to the deployment environment (Vercel environment variables or `.env` when self-hosting):
+Shazam is for music recognition and metadata, not a separate lyrics source. Tidal and Deezer currently don't offer a reliable direct lyrics endpoint without authentication, so they're not listed as active lyrics providers.
+
+### Optional provider setup
+
+Apple Music lyrics are optional. If you want to enable them, add your own developer token to Vercel's environment variables or your `.env` file when self-hosting:
 
 ```env
 APPLE_MUSIC_DEVELOPER_TOKEN=your_developer_token
 APPLE_MUSIC_STOREFRONT=us
 ```
 
-YouTube Music can use a logged-in session cookie when anonymous InnerTube access is restricted:
+If YouTube Music blocks anonymous InnerTube access, you can provide a logged-in session cookie:
 
 ```env
 YT_MUSIC_COOKIES=your_youtube_music_cookie_header
 ```
 
-The provider still attempts direct anonymous access first. Keep cookies and developer tokens server-side only. Do not prefix them with `VITE_`.
+It still tries anonymous access first. Keep cookies and developer tokens on the server. Don't slap `VITE_` on them unless you want secrets in the frontend. (You don't.)
 
 ### Deezer provider configuration
 
@@ -76,7 +87,7 @@ Deezer's direct lyrics endpoint requires a logged-in Deezer web-player session. 
 DEEZER_ARL=your_deezer_arl_cookie
 ```
 
-Keep this value private and server-side only. Do not prefix it with `VITE_`. Without it, the Deezer adapter safely returns no results. Deezer may rotate or invalidate session cookies.
+Keep this cookie private and server-side. Never prefix it with `VITE_`. Without it, the Deezer adapter simply returns no results. Deezer can also rotate or invalidate cookies, because apparently cookies have commitment issues.
 
 ### Genius
 
@@ -85,13 +96,13 @@ Genius is not enabled as a lyrics provider. Its official API returns song metada
 ### Spotify provider configuration
 
 The Spotify adapter obtains short-lived Web Player credentials automatically when Spotify permits it. If Spotify restricts guest access, you can optionally provide `SPOTIFY_COOKIES` as a server-side environment variable. Never expose cookies or access tokens in frontend code or public responses. The adapter also accepts `SPOTIFY_ACCESS_TOKEN` and `SPOTIFY_CLIENT_TOKEN` for deployments that manage short-lived credentials externally; these values expire and must be rotated. Spotify's Web Player lyrics endpoint is undocumented and is not part of the public Spotify Web API, so availability can change.
-## Endpoints
+## API endpoints
 
 ### Get lyrics
 
 `GET /api/lyrics`
 
-Returns the best lyrics result the API can find.
+Returns the best lyrics match the API can find. Fingers crossed, but with actual matching logic.
 
 Example:
 
@@ -110,13 +121,13 @@ You can use these query parameters:
 - `prefer`: `word`, `line`, `plain` or `best`
 - `provider`: use one provider instead of checking all of them
 
-The default is `prefer=word`, which prioritizes word or syllable timing while still considering how well the result matches the song.
+By default, `prefer=word` prioritizes word- or syllable-level timing, while still checking how well the result matches the song. Fancy timing is nice. Correct lyrics are nicer.
 
 ### Search lyrics
 
 `GET /api/search`
 
-This uses the same lyrics resolver as `/api/lyrics`. You can search with a title or a free-text query.
+Uses the same resolver as `/api/lyrics`. Search by song title or just type a free-text query.
 
 ```sh
 curl "https://lyrics.adi.rest/api/search?q=E85%20Don%20Toliver&prefer=word"
@@ -128,7 +139,7 @@ Provider IDs include `lrclib`, `betterlyrics`, `unison`, `amll-ttml-db`, `lrc-re
 
 `GET /api/metadata`
 
-Uses Apple's public iTunes API to find song information. It can return the song, artist and album IDs, artwork, Apple Music links, preview URL, duration, release date, genre, track/disc number, explicit status, pricing and other metadata. It can also return alternate editions when Apple has close matches.
+Uses Apple's public iTunes API to find song details. It can return song, artist, and album IDs; artwork; Apple Music links; preview URL; duration; release date; genre; track/disc number; explicit status; pricing; and more. It may also return alternate editions when Apple finds close matches. Because one song can have approximately seventeen different versions.
 
 ```sh
 curl "https://lyrics.adi.rest//api/metadata?track=Blinding%20Lights&artist=The%20Weeknd"
@@ -143,13 +154,13 @@ Parameters:
 - `q`: free-text search
 - `country`: two-letter iTunes storefront code, defaults to `US`
 
-Lyrics responses can include this metadata too. Metadata lookup is separate from lyrics lookup, so an iTunes error should not stop the lyrics search.
+Lyrics responses can include this metadata too. Metadata lookup runs separately from lyrics lookup, so if iTunes throws a tantrum, lyrics search can still work.
 
 ### Search the music catalog
 
 `GET /api/music/search`
 
-Searches Apple's catalog for songs, albums, artists or music videos.
+Searches Apple's catalog for songs, albums, artists, and music videos.
 
 ```sh
 curl "https://lyrics.adi.rest/api/music/search?q=Daft%20Punk&type=artist"
@@ -166,7 +177,7 @@ Parameters:
 
 `GET /api/music/lookup`
 
-Looks up an Apple/iTunes catalog ID.
+Looks up an Apple/iTunes catalog ID. Handy when you already have the ID and don't want to play search roulette.
 
 ```sh
 curl "https://lyrics.adi.rest/api/music/lookup?id=909253&entity=album"
@@ -226,7 +237,7 @@ These music catalog endpoints use Apple's public APIs and do not need an Apple M
 
 `GET /api/health`
 
-Returns API version and supported providers.
+Returns the API version and the providers it supports. A quick pulse check.
 
 ## Response format
 
@@ -251,17 +262,17 @@ A lyrics result can include fields like:
 }
 ```
 
-Some fields might be `null` or missing if the provider doesn't return them. `syncLevel` describes the timing format. It doesn't guarantee the lyrics are correct.
+Some fields may be `null` or missing if a provider doesn't send them. `syncLevel` tells you the timing format, not whether the lyrics are right. The API isn't a mind reader. Yet.
 
-## How matching works
+## How song matching works
 
-The API uses the song title and any available artist, album, duration and ISRC information to help pick a result. Word-synced lyrics are preferred by default, but a better timing format doesn't automatically mean the lyrics are more accurate.
+The API uses the song title plus any artist, album, duration, and ISRC info it has to find a match. Word-synced lyrics are preferred by default, but better timing doesn't magically make the lyrics more accurate.
 
-LRCLIB can also return a `lyricsfile` with word timing. The API preserves that field, but it doesn't currently convert it into the normalized TTML format, so you'll need a compatible parser if you want to use it.
+LRCLIB can return a `lyricsfile` with word timing too. The API keeps that field as-is, but doesn't currently convert it to normalized TTML. You'll need a compatible parser to use it.
 
-## Run locally / self-host
+## Run it locally (or self-host)
 
-You need Node.js 20 or newer. The repository contains both the Vite frontend and the Node API, so it runs on a PC, VPS or any Node host without Vercel.
+You'll need Node.js 20 or newer. This repo includes both the Vite frontend and Node API, so you can run it on your PC, VPS, or any Node host. Vercel is welcome, but not mandatory.
 
 ```sh
 npm install
@@ -270,9 +281,9 @@ npm run build
 npm start
 ```
 
-Open http://localhost:3000. `npm start` serves the built frontend and routes `/api/*` using the same rewrite table as `vercel.json`.
+Open http://localhost:3000. `npm start` serves the built frontend and routes `/api/*` using the same rewrite rules as `vercel.json`.
 
-- **Lyrics search works without any keys.** `.env.example` uses a local SQLite file (`TURSO_DATABASE_URL=file:./data/adi-lyrics.db`) for the lyrics cache and community features, so no Turso account or auth token is needed. If storage is not configured, lookups still work but caching and community submissions are skipped.
+- **Lyrics search works without API keys.** `.env.example` uses a local SQLite database (`TURSO_DATABASE_URL=file:./data/adi-lyrics.db`) for caching and community features. No Turso account or auth token needed. If storage isn't configured, lyrics lookup still works, but caching and community submissions are skipped. Nice and simple.
 - Optional provider credentials (`APPLE_MUSIC_DEVELOPER_TOKEN`, `DEEZER_ARL`, `YT_MUSIC_COOKIES`, Spotify tokens) can be added to `.env`.
 - `PORT` and `HOST` control the listener (defaults `3000` and `0.0.0.0`). Put an HTTPS reverse proxy in front for public deployments.
 - **Discord sign-in and the review workspace are optional.** Set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI` and `DISCORD_SESSION_SECRET` (32+ characters). Loopback HTTP redirect URIs such as `http://localhost:3000/api/auth/discord/callback` are accepted for local testing; remote hosts must use HTTPS. `REVIEWER_DISCORD_IDS` is a comma-separated list of Discord user IDs allowed to review submissions and defaults to the upstream maintainer.
@@ -295,12 +306,21 @@ node scripts/bench-lyrics.mjs --base http://localhost:3000 "Blinding Lights|The 
 
 Cache hits are labelled in the output because they skip the provider fan-out; use a fresh database or uncached songs for resolver latency.
 
-To deploy on Vercel, connect the repository and set the same environment variables there. Any host that can run `npm run build && npm start` works too.
+To deploy on Vercel, connect the repo and add the same environment variables. Or use any host that can run `npm run build && npm start`. Your server, your rules.
 
-## Notes
+## A few notes
 
-Lyrics belong to their respective rights holders. This project doesn't claim ownership of lyrics returned by the providers. Please follow each provider's terms, attribution requirements and rate limits.
+Lyrics belong to their respective rights holders. This project doesn't claim ownership of lyrics returned by providers. Please respect each provider's terms, attribution rules, and rate limits. Don't make the lawyers wake up.
 
+## Deploy your own copy
+
+Want your own Adi Lyrics? Go ahead. It's free to clone and make your own.
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/adidotzip/lyrics)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/adidotzip/lyrics)
+
+[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/adidotzip/lyrics)
 ## License
 
 The API code is licensed under MIT. This does not change the licensing or usage terms for lyrics returned by other services.
