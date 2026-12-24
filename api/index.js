@@ -1,9 +1,36 @@
-import { createClient } from "@libsql/client";
 import { createHmac } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createAdditionalProviders } from "./direct-providers.js";
+import { getDatabaseClient } from "./database.js";
 
 const VERSION = "0.3.6";
 const TIMEOUT_MS = 7000;
+// Provider fan-out budgets. The whole provider chain (including multi-request
+// providers) is aborted at PROVIDER_TIMEOUT_MS; broad lookups stop waiting for
+// stragglers after FANOUT_BUDGET_MS and return the best result available then.
+const DEFAULT_PROVIDER_TIMEOUT_MS = 4000;
+const DEFAULT_FANOUT_BUDGET_MS = 800;
+const DEFAULT_NO_RESULT_BUDGET_MS = 2500;
+const DEFAULT_FALLBACK_TIMEOUT_MS = 2000;
+const DEFAULT_METADATA_WAIT_MS = 150;
+const requestContext = new AsyncLocalStorage();
+
+function envMilliseconds(name, fallback) {
+  const parsed = Number(process.env[name]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function lyricsRuntimeConfig() {
+  const providerTimeoutMs = envMilliseconds("LYRICS_PROVIDER_TIMEOUT_MS", DEFAULT_PROVIDER_TIMEOUT_MS);
+  return {
+    providerTimeoutMs,
+    fanoutBudgetMs: envMilliseconds("LYRICS_FANOUT_BUDGET_MS", DEFAULT_FANOUT_BUDGET_MS),
+    noResultBudgetMs: envMilliseconds("LYRICS_NO_RESULT_BUDGET_MS", DEFAULT_NO_RESULT_BUDGET_MS),
+    fallbackTimeoutMs: envMilliseconds("LYRICS_FALLBACK_TIMEOUT_MS", DEFAULT_FALLBACK_TIMEOUT_MS),
+    metadataWaitMs: envMilliseconds("LYRICS_METADATA_WAIT_MS", DEFAULT_METADATA_WAIT_MS)
+  };
+}
+
 const USER_AGENT = `AdiLyrics/${VERSION} (https://github.com/adidotzip/lyrics)`;
 
 const cors = {
@@ -14,7 +41,8 @@ const cors = {
 const json = (body, status = 200) => new Response(JSON.stringify(body, null, 2), {
   status,
   headers: { ...cors, "content-type": "application/json; charset=utf-8",
-    "cache-control": "public, max-age=60, stale-while-revalidate=300" }
+    // Never let a CDN or browser cache an error response for a minute.
+    "cache-control": status >= 400 ? "no-store" : "public, max-age=60, stale-while-revalidate=300" }
 });
 
 function text(value) { return typeof value === "string" ? value.trim() : ""; }
@@ -190,6 +218,12 @@ function normalizeLyrics(data, provider, formatHint = null) {
 async function request(url, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const contextSignal = requestContext.getStore()?.signal;
+  const abortFromContext = () => controller.abort();
+  if (contextSignal) {
+    if (contextSignal.aborted) controller.abort();
+    else contextSignal.addEventListener("abort", abortFromContext, { once: true });
+  }
   try {
     const response = await fetch(url, {
       ...options,
@@ -205,10 +239,117 @@ async function request(url, options = {}) {
       throw error;
     }
     const type = response.headers.get("content-type") || "";
-    if (type.includes("json") || /^\s*[\[{]/.test(body)) return JSON.parse(body);
+    if (type.includes("json")) return JSON.parse(body);
+    if (/^\s*[\[{]/.test(body)) {
+      // Some JSON endpoints omit a JSON content type, while LRC files begin
+      // with "[mm:ss.xx]" and are not JSON. Only parse when it is valid JSON.
+      try { return JSON.parse(body); } catch {}
+    }
     return body;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    contextSignal?.removeEventListener("abort", abortFromContext);
+  }
 }
+
+function cancelledProviderError(message) {
+  const error = new Error(message);
+  error.name = "CancelledError";
+  error.code = "cancelled";
+  return error;
+}
+
+function providerErrorState(error) {
+  if (error?.code === "cancelled" || error?.name === "CancelledError") return "cancelled";
+  if (error?.code === "timeout" || error?.name === "TimeoutError" || error?.name === "AbortError") return "timeout";
+  if (error?.status === 429) return "rate_limited";
+  if (error?.status === 404) return "not_found";
+  return "unavailable";
+}
+
+// Run one provider search under a shared abort controller and hard timeout.
+// Every request() made by the provider inherits the controller through
+// requestContext, so multi-step providers stop after they hit their budget.
+function startProvider(provider, input, timeoutMs) {
+  const controller = new AbortController();
+  let timer;
+  let settled = false;
+  let settledOutcome = null;
+  let resolveOutcome;
+  const outcome = new Promise(resolve => { resolveOutcome = resolve; });
+  const finish = result => {
+    if (settled) return settledOutcome;
+    settled = true;
+    settledOutcome = result;
+    clearTimeout(timer);
+    resolveOutcome(result);
+    return result;
+  };
+  timer = setTimeout(() => {
+    const error = new Error(`Provider timed out after ${timeoutMs}ms`);
+    error.name = "TimeoutError";
+    error.code = "timeout";
+    controller.abort();
+    finish({ provider: provider.id, ok: false, error });
+  }, timeoutMs);
+  let searchPromise;
+  try {
+    searchPromise = requestContext.run({ signal: controller.signal }, () => provider.search(input));
+  } catch (error) {
+    searchPromise = Promise.reject(error);
+  }
+  Promise.resolve(searchPromise).then(
+    results => finish({ provider: provider.id, ok: true,
+      results: Array.isArray(results) ? results : [] }),
+    error => finish({ provider: provider.id, ok: false, error })
+  );
+  return {
+    id: provider.id,
+    outcome,
+    cancel(detail = "Provider cancelled before completion.") {
+      if (settled) return settledOutcome;
+      controller.abort();
+      return finish({ provider: provider.id, ok: false, error: cancelledProviderError(detail) });
+    }
+  };
+}
+
+function waitWithin(promise, milliseconds) {
+  if (!(milliseconds > 0)) return Promise.resolve(null);
+  return new Promise(resolve => {
+    let finished = false;
+    const timer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      resolve(null);
+    }, milliseconds);
+    promise.then(value => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve(value);
+    }, () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+}
+
+function outcomeToStatus(outcome) {
+  if (outcome.ok) {
+    return { provider: outcome.provider, ok: true, count: outcome.results.length };
+  }
+  return {
+    provider: outcome.provider,
+    ok: false,
+    error: providerErrorState(outcome.error),
+    detail: String(outcome.error?.message || "Provider request failed").slice(0, 120),
+    retryAfter: outcome.error?.retryAfter || null
+  };
+}
+
 function normalizeMany(data, provider, formatHint = null) {
   if (data?.success === false) return [];
   // Some providers (notably VGJR) put track metadata in data.data while
@@ -724,14 +865,14 @@ const providers = [
   }}
 ];
 
+const providerPriorityById = new Map(providers.map(provider => [provider.id, provider.priority || 0]));
+
 function dedupe(items) {
   const seen = new Set();
   // Sort before deduplication so a primary provider's copy wins when
   // another provider returns the same lyric text.
-  const ranked = [...items].sort((a, b) => {
-    const priority = item => providers.find(provider => provider.id === item.provider)?.priority || 0;
-    return priority(b) - priority(a);
-  });
+  const ranked = [...items].sort((a, b) =>
+    (providerPriorityById.get(b.provider) || 0) - (providerPriorityById.get(a.provider) || 0));
   return ranked.filter(item => {
     const body = item.ttml || item.syncedLyrics || item.plainLyrics || "";
     const key = body.replace(/\s+/g, " ").trim().toLowerCase();
@@ -740,17 +881,154 @@ function dedupe(items) {
   });
 }
 
+function providerPriority(result) {
+  return providerPriorityById.get(result.provider) || 0;
+}
 
-const TURSO_URL = "libsql://lyrics-adidotzip.aws-ap-south-1.turso.io";
-let tursoClient;
+function preferenceBonus(result, prefer) {
+  return prefer === "best" ? 0 :
+    prefer === "word" ? (result.syncLevel === "word" ? 2.5 : result.syncLevel === "line" ? 0.5 : 0) :
+    prefer === "line" ? (result.syncLevel === "line" ? 2 : result.syncLevel === "word" ? 1 : 0) :
+    (result.syncLevel === "none" ? 2 : 0);
+}
+
+function compareRankedResults(a, b, prefer) {
+  // For line-synced lyrics, prefer LRCLIB when it has a valid matching result.
+  // Other providers remain eligible if LRCLIB has no line-synced lyrics.
+  if (prefer === "line") {
+    const lrclibA = a.provider === "lrclib" ? 1 : 0;
+    const lrclibB = b.provider === "lrclib" ? 1 : 0;
+    if (lrclibA !== lrclibB) return lrclibB - lrclibA;
+  }
+  const priorityA = providerPriority(a);
+  const priorityB = providerPriority(b);
+  if (priorityA !== priorityB) return priorityB - priorityA;
+  const confidenceA = typeof a.confidence === "number" ? a.confidence * 2 : 0;
+  const confidenceB = typeof b.confidence === "number" ? b.confidence * 2 : 0;
+  return (b.matchScore + preferenceBonus(b, prefer) + confidenceB) -
+    (a.matchScore + preferenceBonus(a, prefer) + confidenceA);
+}
+
+function rankResults(results, prefer) {
+  return [...results].sort((a, b) => compareRankedResults(a, b, prefer));
+}
+
+function isEligibleForPreference(result, prefer) {
+  if (prefer === "line") return Boolean(result.syncedLyrics);
+  if (prefer === "plain") return Boolean(result.plainLyrics || result.ttml);
+  return true;
+}
+
+function evaluateCandidateResults(rawResults, input, prefer) {
+  const withScores = dedupe(rawResults).map(result => ({
+    ...result, matchScore: titleArtistScore(result, input)
+  }));
+  const matching = input.track && input.artist
+    ? withScores.filter(result => isPlausibleLyricsMatch(result, input))
+    : withScores;
+  // Keep provider matching separate from format projection so diagnostics can
+  // distinguish "no lyrics" from "lyrics exist, but not in this requested format".
+  const results = rankResults(
+    matching.filter(result => isEligibleForPreference(result, prefer)), prefer);
+  return { matching, results };
+}
+
+// A result is decisive once no still-running provider could rank ahead of it.
+// LRCLIB owns line-synced preference; otherwise provider priority decides, and
+// equal-priority providers are only comparable after all of them settle (or
+// the fan-out budget expires).
+function isDecisiveWinner(winner, pendingProviders, prefer) {
+  if (!winner) return false;
+  if (prefer === "line" && winner.provider === "lrclib") return true;
+  if (prefer === "line" && pendingProviders.some(provider => provider.id === "lrclib")) return false;
+  const priority = providerPriority(winner);
+  if (pendingProviders.some(provider => (provider.priority || 0) > priority)) return false;
+  if (priority === 0 && pendingProviders.length > 0) return false;
+  return true;
+}
+
+// Query every selected provider concurrently, but stop as soon as the winner
+// cannot be overtaken (decisive early return), when the fan-out budget expires
+// with a usable result, or when no result exists and the extended budget runs
+// out. Pending provider chains are aborted so they stop consuming time.
+async function collectProviderResults(selected, input, prefer, config) {
+  const results = [];
+  const statuses = new Array(selected.length).fill(null);
+  const active = new Map();
+  const noResultBudgetMs = Math.max(config.fanoutBudgetMs, config.noResultBudgetMs);
+  let done = false;
+  let shortExpired = false;
+  let longExpired = false;
+  let shortTimer = null;
+  let longTimer = null;
+  let resolveDone;
+  const donePromise = new Promise(resolve => { resolveDone = resolve; });
+
+  const pendingProviders = () => [...active.keys()].map(index => selected[index]);
+
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(shortTimer);
+    clearTimeout(longTimer);
+    for (const [index, handle] of active) {
+      // A provider can settle in the same tick before its microtask runs; keep
+      // that outcome instead of dropping its results.
+      const outcome = handle.cancel("Provider cancelled after the response budget expired.");
+      statuses[index] = outcomeToStatus(outcome);
+      if (outcome.ok) results.push(...outcome.results);
+    }
+    active.clear();
+    resolveDone();
+  };
+
+  const evaluate = () => {
+    if (done) return;
+    const { results: eligible } = evaluateCandidateResults(results, input, prefer);
+    if (!eligible.length) {
+      if (!active.size) finish();
+      else if (longExpired) finish();
+      return;
+    }
+    if (isDecisiveWinner(eligible[0], pendingProviders(), prefer)) finish();
+    else if (shortExpired) finish();
+    else if (!active.size) finish();
+  };
+
+  for (let index = 0; index < selected.length; index += 1) {
+    const handle = startProvider(selected[index], input, config.providerTimeoutMs);
+    active.set(index, handle);
+    handle.outcome.then(outcome => {
+      if (done) return;
+      active.delete(index);
+      statuses[index] = outcomeToStatus(outcome);
+      if (outcome.ok) results.push(...outcome.results);
+      evaluate();
+    });
+  }
+
+  if (!selected.length) {
+    finish();
+    return { results, statuses: [] };
+  }
+
+  shortTimer = setTimeout(() => {
+    shortExpired = true;
+    evaluate();
+  }, config.fanoutBudgetMs);
+  longTimer = setTimeout(() => {
+    longExpired = true;
+    evaluate();
+  }, noResultBudgetMs);
+  await donePromise;
+  return { results, statuses };
+}
+
+
 let tursoSchemaPromise;
 
 function getTursoClient() {
-  if (!process.env.T) return null;
-  if (!tursoClient) {
-    tursoClient = createClient({ url: TURSO_URL, authToken: process.env.T });
-  }
-  return tursoClient;
+  return getDatabaseClient();
 }
 
 async function ensureSyllableCacheTable(client) {
@@ -822,13 +1100,12 @@ async function readSyllableCache(input, requestedProvider) {
 }
 
 async function writeSyllableCache(input, result) {
-  if (!process.env.T) return { saved: false, reason: "missing_T_environment_variable" };
+  const client = getTursoClient();
+  if (!client) return { saved: false, reason: "database_not_configured" };
   if (!hasSyllableSync(result)) return { saved: false, reason: "result_not_syllable_synced" };
   const key = syllableCacheKey(input);
   if (!key) return { saved: false, reason: "missing_cache_key" };
   try {
-    const client = getTursoClient();
-    if (!client) return { saved: false, reason: "database_not_configured" };
     await ensureSyllableCacheTable(client);
     await client.execute({
       sql: `INSERT INTO syllable_lyrics_cache
@@ -1032,7 +1309,10 @@ async function searchItunesCatalog(term, type = "all", country = "US", limit = 2
     if (field === normalizedTerm) return 100;
     if (field.startsWith(normalizedTerm)) return 75;
     if (field.includes(normalizedTerm)) return 60;
-    const matched = tokens.filter(token => field.includes(token)).length;
+    // Compare whole tokens, not substrings: "the" must not match inside
+    // "another", or an unrelated artist would look like a partial match.
+    const fieldTokens = field.split(" ").filter(Boolean);
+    const matched = tokens.filter(token => fieldTokens.includes(token)).length;
     return tokens.length ? (matched / tokens.length) * 45 : 0;
   };
 
@@ -1206,6 +1486,26 @@ async function handle(req) {
   const query = text(url.searchParams.get("q")) || [track, artist].filter(Boolean).join(" ");
   const provider = text(url.searchParams.get("provider"));
   const prefer = text(url.searchParams.get("prefer")) || "word";
+  // A bare /api is the service index, not a lyrics request. Vercel rewrites it
+  // here so the in-app API link behaves the same in development and production.
+  if (["/api", "/api/"].includes(url.pathname) && !query && !isrc) return json({
+    api: "Adi Lyrics",
+    version: VERSION,
+    docs: "https://github.com/adidotzip/lyrics#endpoints",
+    endpoints: [
+      "/api/lyrics?track=&artist=",
+      "/api/search?q=",
+      "/api/metadata?track=&artist=",
+      "/api/music/search?q=&type=",
+      "/api/music/lookup?id=",
+      "/api/music/artist?id=",
+      "/api/music/album?id=",
+      "/api/music/song?id=",
+      "/api/music/top?type=songs&country=US&limit=25",
+      "/api/health"
+    ],
+    providers: providers.map(p => p.id)
+  });
   if (!query && !isrc) return json({ error: "missing_query", message: "Provide q or track. Optional: artist, album, duration, isrc, provider, prefer." }, 400);
   if (duration !== null && (!Number.isFinite(duration) || duration < 0 || duration > 3600))
     return json({ error: "invalid_duration", message: "duration must be between 0 and 3600 seconds." }, 400);
@@ -1224,15 +1524,30 @@ async function handle(req) {
         error: error?.name === "AbortError" ? "itunes_timeout" : "itunes_unavailable" }, 502);
     }
   }
-  // Resolve catalog metadata alongside the cache read so iTunes latency does not
-  // delay the lyrics-provider fan-out. Metadata failures never block lyrics.
-  const [cached, appleMetadata] = await Promise.all([
-    readSyllableCache(input, provider || null),
-    lookupItunesMetadata(input, country).catch(error => {
-      console.warn("iTunes metadata lookup failed:", error?.message || "unknown error");
-      return null;
-    })
-  ]);
+  const runtime = lyricsRuntimeConfig();
+  const metadataDeadline = Date.now() + runtime.metadataWaitMs;
+  let appleMetadata = null;
+  let metadataSettled = false;
+  // Start catalog metadata immediately, but never block provider fan-out or the
+  // response on it. Callers get the metadata when it arrives within a short
+  // window; a slower lookup finishes in the background without holding the
+  // response. Metadata failures never block lyrics.
+  const metadataPromise = lookupItunesMetadata(input, country).then(metadata => {
+    appleMetadata = metadata || null;
+    metadataSettled = true;
+    return appleMetadata;
+  }, error => {
+    console.warn("iTunes metadata lookup failed:", error?.message || "unknown error");
+    metadataSettled = true;
+    return null;
+  });
+  const waitForMetadata = async () => {
+    if (metadataSettled) return appleMetadata;
+    const remaining = metadataDeadline - Date.now();
+    if (remaining > 0) await waitWithin(metadataPromise, remaining);
+    return metadataSettled ? appleMetadata : null;
+  };
+  const cached = await readSyllableCache(input, provider || null);
 
   // A preference selects one response shape. Keep diagnostics and alternative
   // formats out of the public payload so callers cannot accidentally render them.
@@ -1265,96 +1580,78 @@ async function handle(req) {
     // "word" remains the default; best available result is preserved for compatibility.
     return entry;
   };
-  const selectedResult = result => {
+  const selectedResult = (result, metadata) => {
     const projected = preferenceProjection(result);
-    return projected ? { ...projected, metadata: appleMetadata } : null;
+    return projected ? { ...projected, metadata } : null;
   };
 
   // Cached lyrics can satisfy only the requested format. Never return a cached
   // word-synced object for a line/plain request without projecting it first.
   if (cached && (prefer !== "line" || cached.provider === "lrclib")) {
-    const selectedCached = selectedResult({ ...cached, cached: true });
-    if (selectedCached) return json({
-      api: "Adi Lyrics", version: VERSION,
-      preference: prefer, found: true, count: 1,
-      lyrics: selectedCached, best: selectedCached,
-      sources: cached.provider ? [cached.provider] : [],
-      providerStatuses: cached.provider ? [{ provider: cached.provider, ok: true, count: 1, matchedCount: 1, status: "cached" }] : []
-    });
-  }
-
-  const settled = await Promise.allSettled(selected.map(async p => {
-    const results = await p.search(input);
-    return { results, count: results.length };
-  }));
-  let statuses = settled.map((r, i) => r.status === "fulfilled"
-    ? { provider: selected[i].id, ok: true, count: r.value.count }
-    : { provider: selected[i].id, ok: false,
-        error: r.reason?.name === "AbortError" ? "timeout" : r.reason?.status === 429 ? "rate_limited" : r.reason?.status === 404 ? "not_found" : "unavailable",
-        detail: String(r.reason?.message || "Provider request failed").slice(0, 120),
-        retryAfter: r.reason?.retryAfter || null });
-  let results = dedupe(settled.flatMap(r => r.status === "fulfilled" ? r.value.results : []));
-  results = results.map(result => ({ ...result, matchScore: titleArtistScore(result, input) }));
-  if (track && artist) results = results.filter(result => isPlausibleLyricsMatch(result, input));
-  if (!results.length && !provider) {
-    try {
-      results = dedupe(await providers.find(p => p.id === "popcat").search(input))
-        .map(result => ({ ...result, matchScore: titleArtistScore(result, input) }));
-      statuses = [...statuses, { provider: "popcat", ok: results.length > 0, count: results.length, fallback: true }];
-    } catch {
-      statuses = [...statuses, { provider: "popcat", ok: false, error: "unavailable", fallback: true }];
+    const projectedCached = preferenceProjection({ ...cached, cached: true });
+    if (projectedCached) {
+      const selectedCached = { ...projectedCached, metadata: await waitForMetadata() };
+      return json({
+        api: "Adi Lyrics", version: VERSION,
+        preference: prefer, found: true, count: 1,
+        lyrics: selectedCached, best: selectedCached,
+        sources: cached.provider ? [cached.provider] : [],
+        providerStatuses: cached.provider ? [{ provider: cached.provider, ok: true, count: 1, matchedCount: 1, status: "cached" }] : []
+      });
     }
-    if (track && artist) results = results.filter(result => isPlausibleLyricsMatch(result, input));
   }
-  // Keep provider matching separate from format projection so diagnostics can
-  // distinguish "no lyrics" from "lyrics exist, but not in this requested format".
+
+  const collected = await collectProviderResults(selected, input, prefer, {
+    ...runtime,
+    // An explicit provider request has no competing providers to wait for; let
+    // it use its full provider budget instead of the no-result cutoff.
+    noResultBudgetMs: provider ? runtime.providerTimeoutMs : runtime.noResultBudgetMs
+  });
+  const statuses = [...collected.statuses];
+  let evaluation = evaluateCandidateResults(collected.results, input, prefer);
+  if (!evaluation.matching.length && !provider) {
+    const popcat = providers.find(item => item.id === "popcat");
+    const popcatHandle = startProvider(popcat, input, runtime.fallbackTimeoutMs);
+    const outcome = await popcatHandle.outcome;
+    if (outcome.ok) {
+      evaluation = evaluateCandidateResults(outcome.results, input, prefer);
+      statuses.push({
+        provider: "popcat", ok: evaluation.matching.length > 0,
+        count: evaluation.matching.length, fallback: true
+      });
+    } else {
+      statuses.push({
+        provider: "popcat", ok: false,
+        error: providerErrorState(outcome.error) === "timeout" ? "timeout" : "unavailable",
+        detail: String(outcome.error?.message || "Provider request failed").slice(0, 120),
+        retryAfter: outcome.error?.retryAfter || null,
+        fallback: true
+      });
+    }
+  }
   const matchingCounts = new Map();
-  for (const result of results) matchingCounts.set(result.provider, (matchingCounts.get(result.provider) || 0) + 1);
-
-  // All providers are queried regardless of the requested output format.
-  if (prefer === "line") results = results.filter(result => Boolean(result.syncedLyrics));
-  if (prefer === "plain") results = results.filter(result => Boolean(result.plainLyrics || result.ttml));
-
+  for (const result of evaluation.matching) matchingCounts.set(result.provider, (matchingCounts.get(result.provider) || 0) + 1);
   const eligibleCounts = new Map();
-  for (const result of results) eligibleCounts.set(result.provider, (eligibleCounts.get(result.provider) || 0) + 1);
+  for (const result of evaluation.results) eligibleCounts.set(result.provider, (eligibleCounts.get(result.provider) || 0) + 1);
   const providerStatuses = statuses.map(status => {
     const matchedCount = matchingCounts.get(status.provider) || 0;
     const eligibleCount = eligibleCounts.get(status.provider) || 0;
-    const state = !status.ok ? status.error :
+    // Every provider status must expose a string state. A fallback attempt that
+    // returned nothing has ok:false but no error, so default it to "no_lyrics".
+    const state = !status.ok ? (status.error || "no_lyrics") :
       eligibleCount > 0 ? "available" :
       matchedCount > 0 ? "format_unavailable" :
       status.count > 0 ? "no_match" : "no_lyrics";
     return { ...status, matchedCount, eligibleCount, status: state };
   });
 
-  const preferenceBonus = result => prefer === "best" ? 0 :
-    prefer === "word" ? (result.syncLevel === "word" ? 2.5 : result.syncLevel === "line" ? 0.5 : 0) :
-    prefer === "line" ? (result.syncLevel === "line" ? 2 : result.syncLevel === "word" ? 1 : 0) :
-    (result.syncLevel === "none" ? 2 : 0);
-  const providerPriority = result => providers.find(item => item.id === result.provider)?.priority || 0;
-  results.sort((a, b) => {
-    // For line-synced lyrics, prefer LRCLIB when it has a valid matching result.
-    // Other providers remain eligible if LRCLIB has no line-synced lyrics.
-    if (prefer === "line") {
-      const lrclibA = a.provider === "lrclib" ? 1 : 0;
-      const lrclibB = b.provider === "lrclib" ? 1 : 0;
-      if (lrclibA !== lrclibB) return lrclibB - lrclibA;
-    }
-    const priorityA = providerPriority(a);
-    const priorityB = providerPriority(b);
-    if (priorityA !== priorityB) return priorityB - priorityA;
-    const confidenceA = typeof a.confidence === "number" ? a.confidence * 2 : 0;
-    const confidenceB = typeof b.confidence === "number" ? b.confidence * 2 : 0;
-    return (b.matchScore + preferenceBonus(b) + confidenceB) -
-      (a.matchScore + preferenceBonus(a) + confidenceA);
-  });
-
+  const results = evaluation.results;
   const best = results[0] || null;
-  const selectedLyrics = selectedResult(best);
+  const selectedLyrics = best ? selectedResult(best, await waitForMetadata()) : null;
   const syllableCandidate = results.find(hasSyllableSync) || null;
-  const cacheWrite = syllableCandidate
-    ? await writeSyllableCache(input, syllableCandidate)
-    : { saved: false, reason: process.env.T ? "no_syllable_synced_result" : "missing_T_environment_variable" };
+  // Cache writes happen after the response payload is ready; a slow database
+  // must not add latency to the lyrics response.
+  if (syllableCandidate) void writeSyllableCache(input, syllableCandidate);
 
   const sources = [...new Set(results.map(result => result.provider).filter(Boolean))];
 

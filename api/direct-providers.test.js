@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import handler from "./index.js";
+import { formatLrcTimestamp } from "./direct-providers.js";
 
 function makeResponse() {
   return { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(body) { this.body = body; } };
@@ -194,4 +195,12 @@ test("Megalobiz scraped LRC is normalized as a direct provider", async () => {
     assert.equal(payload.lyrics.provider, "megalobiz");
     assert.ok(payload.lyrics.syncedLyrics.includes("[00:01.00]First line"));
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("LRC timestamps keep two-digit seconds and centiseconds", () => {
+  assert.equal(formatLrcTimestamp(1230), "[00:01.23]");
+  assert.equal(formatLrcTimestamp(12300), "[00:12.30]");
+  assert.equal(formatLrcTimestamp(60000), "[01:00.00]");
+  assert.equal(formatLrcTimestamp(0), "[00:00.00]");
+  assert.equal(formatLrcTimestamp(Number.NaN), null);
 });

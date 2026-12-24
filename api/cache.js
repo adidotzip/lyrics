@@ -1,17 +1,20 @@
-import { createClient } from "@libsql/client";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import lyricsHandler from "./index.js";
+import { getDatabaseClient as database } from "./database.js";
 import { validateCommunityLyrics } from "../src/lib/community-lyrics.js";
 
-const TURSO_URL = "libsql://lyrics-adidotzip.aws-ap-south-1.turso.io";
-let client;
+const ADI_DISCORD_ID = "1165042827928019005";
 let schemaPromise;
 let communitySchemaPromise;
 
-function database() {
-  if (!process.env.T) return null;
-  if (!client) client = createClient({ url: TURSO_URL, authToken: process.env.T });
-  return client;
+function reviewerDiscordIds() {
+  const configured = String(process.env.REVIEWER_DISCORD_IDS || "")
+    .split(",").map(value => value.trim()).filter(Boolean);
+  return new Set(configured.length ? configured : [ADI_DISCORD_ID]);
+}
+
+function isReviewerDiscordId(id) {
+  return Boolean(id) && reviewerDiscordIds().has(String(id));
 }
 
 async function ensureSchema(db) {
@@ -111,7 +114,11 @@ function discordConfig() {
   if (!clientId || !clientSecret || !sessionSecret || sessionSecret.length < 32) return null;
   try {
     const redirect = new URL(redirectUri);
-    if (redirect.protocol !== "https:" || redirect.pathname !== "/api/auth/discord/callback" ||
+    // HTTPS is required except for loopback HTTP, which lets a local
+    // self-hosted instance use Discord sign-in during development.
+    const loopback = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(redirect.hostname);
+    const secure = redirect.protocol === "https:" || (redirect.protocol === "http:" && loopback);
+    if (!secure || redirect.pathname !== "/api/auth/discord/callback" ||
         redirect.username || redirect.password || redirect.search || redirect.hash) return null;
   } catch {
     return null;
@@ -171,7 +178,7 @@ function permanentUsername(value) {
 
 async function getOrCreateCommunityUser(db, discordId, discordUsername) {
   await ensureCommunitySchema(db);
-  const isAdi = discordId === "1165042827928019005";
+  const isAdi = discordId === ADI_DISCORD_ID;
   if (isAdi) {
     // Reserve @adi for the explicitly configured Discord account, even if another
     // account claimed that name before the reserved identity was introduced.
@@ -404,7 +411,7 @@ export default async function handler(req, res) {
       const session = config ? discordSession(req, config) : null;
       let user = null;
       if (session) {
-        let profile = { username: session.id === "1165042827928019005" ? "adi" : session.username || permanentUsername(session.displayName), verified: true };
+        let profile = { username: session.id === ADI_DISCORD_ID ? "adi" : session.username || permanentUsername(session.displayName), verified: true };
         const db = database();
         if (db) profile = await getOrCreateCommunityUser(db, session.id, session.displayName);
         user = { displayName: session.displayName, username: profile.username, verified: true };
@@ -412,7 +419,7 @@ export default async function handler(req, res) {
       return send(res, 200, {
         configured: Boolean(config),
         authenticated: Boolean(session),
-        user: user ? { ...user, isReviewer: session?.id === "1165042827928019005" } : null
+        user: user ? { ...user, isReviewer: isReviewerDiscordId(session?.id) } : null
       }, { "cache-control": "no-store" });
     }
     if (route === "/auth/logout" && req.method === "POST") {
@@ -515,7 +522,7 @@ export default async function handler(req, res) {
         const db = database();
         const communityUser = db
           ? await getOrCreateCommunityUser(db, id, discordUsername || displayName)
-          : { username: id === "1165042827928019005" ? "adi" : permanentUsername(discordUsername || displayName), verified: true };
+          : { username: id === ADI_DISCORD_ID ? "adi" : permanentUsername(discordUsername || displayName), verified: true };
         const sessionToken = signedToken({
           sub: id,
           name: displayName.slice(0, 64),
@@ -567,15 +574,24 @@ export default async function handler(req, res) {
       }, { "cache-control": "no-store" });
     }
     const lyrics = validation.lyrics;
+    // Fail fast when storage is disabled instead of fanning out to providers
+    // for a submission that can never be saved.
+    let db;
+    try {
+      db = database();
+    } catch (error) {
+      console.error("Community lyrics storage unavailable:", error?.message || "unknown error");
+      db = null;
+    }
+    if (!db) {
+      return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." }, { "cache-control": "no-store" });
+    }
     const comparison = await compareWithLyricsSources({ track, artist, album, duration, lyrics });
     const confidence = comparison.confidence;
     const strongMatches = comparison.matches.filter(match => match.confidence >= 0.94).length;
     const autoAccepted = confidence >= 0.96 && strongMatches >= 2;
     const submissionStatus = autoAccepted ? "approved" : "pending";
-    let db;
     try {
-      db = database();
-      if (!db) return send(res, 503, { error: "storage_unavailable", message: "Community submissions are temporarily unavailable." }, { "cache-control": "no-store" });
       await ensureSchema(db);
       await ensureCommunitySchema(db);
       const communityUser = session ? await getOrCreateCommunityUser(db, session.id, session.displayName) : null;
@@ -630,8 +646,8 @@ export default async function handler(req, res) {
   if (isReviewRoute) {
     const config = discordConfig();
     const session = config ? discordSession(req, config) : null;
-    if (!session || session.id !== "1165042827928019005") {
-      return send(res, 403, { error: "forbidden", message: "Only the repository owner can review submissions." }, { "cache-control": "no-store" });
+    if (!session || !isReviewerDiscordId(session.id)) {
+      return send(res, 403, { error: "forbidden", message: "Only configured reviewers can review submissions." }, { "cache-control": "no-store" });
     }
     if (req.method !== "GET" && !isSameOriginRequest(req, config)) {
       return send(res, 403, { error: "invalid_origin" }, { "cache-control": "no-store" });
@@ -741,10 +757,10 @@ export default async function handler(req, res) {
           ttml: validation.valid ? validation.ttml || null : null,
           format,
           syncLevel: validation.valid ? validation.syncLevel || (validation.isLrc ? "line" : "none") : "none",
-          contributorName: String(row.contributor_user_id || "") === "1165042827928019005"
+          contributorName: String(row.contributor_user_id || "") === ADI_DISCORD_ID
             ? "adi"
             : row.contributor_name ? String(row.contributor_name) : null,
-          contributorVerified: Number(row.contributor_verified) === 1 || String(row.contributor_user_id || "") === "1165042827928019005",
+          contributorVerified: Number(row.contributor_verified) === 1 || String(row.contributor_user_id || "") === ADI_DISCORD_ID,
           provider: "adi-lyrics"
         };
         return send(res, 200, { api: "Adi Lyrics", found: true, lyrics, best: lyrics, sources: ["adi-lyrics"] }, { "x-lyrics-cache": "COMMUNITY" });

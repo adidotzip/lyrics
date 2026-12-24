@@ -9,6 +9,10 @@
     { "source": "/api/music/:path*", "destination": "/api/index.js" },
     { "source": "/api/metadata", "destination": "/api/index.js" },
     { "source": "/api/health", "destination": "/api/index.js" },
+    { "source": "/api", "destination": "/api/index.js" },
+    { "source": "/lyrics", "destination": "/api/cache.js" },
+    { "source": "/search", "destination": "/api/cache.js" },
+    { "source": "/health", "destination": "/api/index.js" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

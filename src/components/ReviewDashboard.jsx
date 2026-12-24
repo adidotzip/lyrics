@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GlassButton } from "@/components/liquid-glass";
+import { getReviewQueue, reviewCommunitySubmission } from "@/lib/api";
 
 function formatDate(value) {
   if (!value) return "Date unavailable";
@@ -17,19 +18,24 @@ function ReviewDashboard() {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
   const [notice, setNotice] = useState("");
+  const requestId = useRef(0);
 
   const loadQueue = useCallback(async signal => {
+    const currentRequest = ++requestId.current;
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/community-lyrics/review", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(response.status === 403 ? "This workspace is restricted to verified reviewers." : payload.message || "Could not load the review queue.");
+      const payload = await getReviewQueue(signal);
+      if (currentRequest !== requestId.current) return;
       setSubmissions(Array.isArray(payload.submissions) ? payload.submissions : []);
     } catch (cause) {
-      if (cause.name !== "AbortError") setError(cause.message || "Could not load the review queue.");
+      if (cause.name !== "AbortError" && currentRequest === requestId.current) {
+        setError(cause.status === 403
+          ? "This workspace is restricted to verified reviewers."
+          : cause.message || "Could not load the review queue.");
+      }
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted && currentRequest === requestId.current) setLoading(false);
     }
   }, []);
 
@@ -46,17 +52,13 @@ function ReviewDashboard() {
     setNotice("");
     setError("");
     try {
-      const response = await fetch("/api/community-lyrics/review", {
-        method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ submissionId, action })
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(response.status === 403 ? "Your reviewer session is no longer authorized. Sign in again." : payload.message || "That action could not be completed.");
+      await reviewCommunitySubmission(submissionId, action);
       setSubmissions(current => current.filter(item => item.submission_id !== submissionId));
       setNotice(action === "approve" ? "Lyrics approved and published." : "Submission rejected.");
     } catch (cause) {
-      setError(cause.message || "That action could not be completed.");
+      setError(cause.status === 403
+        ? "Your reviewer session is no longer authorized. Sign in again."
+        : cause.message || "That action could not be completed.");
     } finally {
       setBusyId("");
     }
