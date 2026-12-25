@@ -51,7 +51,7 @@ function firstString(...values) {
   return null;
 }
 function xmlDecode(value) {
-  return value.replace(/&(#x[0-9a-f]{1,6}|#\\d{1,7}|amp|lt|gt|quot|apos);/gi, (entity, ref) => {
+  return value.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|amp|lt|gt|quot|apos);/gi, (entity, ref) => {
     const name = ref.toLowerCase();
     if (name === "amp") return "&";
     if (name === "lt") return "<";
