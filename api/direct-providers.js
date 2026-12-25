@@ -1,5 +1,75 @@
 import { createHmac } from "node:crypto";
 
+function decodeHtmlEntities(value) {
+  return value.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|amp|lt|gt|quot|apos|nbsp);/gi, (entity, ref) => {
+    const name = ref.toLowerCase();
+    if (name === "amp") return "&";
+    if (name === "lt") return "<";
+    if (name === "gt") return ">";
+    if (name === "quot") return '"';
+    if (name === "apos") return "'";
+    if (name === "nbsp") return " ";
+    const codePoint = name.startsWith("#x")
+      ? Number.parseInt(name.slice(2), 16)
+      : Number.parseInt(name.slice(1), 10);
+    const surrogate = codePoint >= 0xd800 && codePoint <= 0xdfff;
+    return Number.isInteger(codePoint) && codePoint > 0 && codePoint <= 0x10ffff && !surrogate
+      ? String.fromCodePoint(codePoint)
+      : entity;
+  });
+}
+
+function stripHtmlText(source) {
+  const value = String(source ?? "");
+  const lower = value.toLowerCase();
+  const output = [];
+  let index = 0;
+  while (index < value.length) {
+    if (value.startsWith("<!--", index)) {
+      const end = value.indexOf("-->", index + 4);
+      index = end < 0 ? value.length : end + 3;
+      continue;
+    }
+    if (value[index] === "<" && /[A-Za-z/!?]/.test(value[index + 1] ?? "")) {
+      let end = index + 1;
+      let quote = "";
+      for (; end < value.length; end += 1) {
+        const char = value[end];
+        if (quote) {
+          if (char === quote) quote = "";
+        } else if (char === '"' || char === "'") {
+          quote = char;
+        } else if (char === ">") {
+          break;
+        }
+      }
+      if (end < value.length) {
+        const rawTag = value.slice(index, end + 1);
+        const name = rawTag.match(/^<\s*\/?\s*([a-z][a-z0-9:-]*)/i)?.[1]?.toLowerCase() ?? "";
+        const closing = /^<\s*\//.test(rawTag);
+        if (!closing && (name === "script" || name === "style")) {
+          const closeStart = lower.indexOf("</" + name, end + 1);
+          if (closeStart < 0) {
+            index = value.length;
+            continue;
+          }
+          const closeEnd = value.indexOf(">", closeStart + name.length + 2);
+          index = closeEnd < 0 ? value.length : closeEnd + 1;
+          continue;
+        }
+        if (name === "br" || (closing && ["p", "div", "li", "tr"].includes(name))) {
+          output.push("\n");
+        }
+        index = end + 1;
+        continue;
+      }
+    }
+    output.push(value[index]);
+    index += 1;
+  }
+  return decodeHtmlEntities(output.join("")).replace(/[ \t]+\n/g, "\n").trim();
+}
+
 function firstString(...values) {
   for (const value of values) {
     if (typeof value === "string" && value.trim()) return value.trim();
@@ -132,13 +202,11 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         const wantedTitle = normalizedKey(input.track);
         const wantedArtist = normalizedKey(input.artist);
         const candidate = anchors.map(match => {
-          const label = match[2].replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&")
-            .replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"')
-            .replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+          const label = stripHtmlText(match[2]).replace(/\s+/g, " ").trim();
           const normalized = normalizedKey(label);
           const score = (normalized.includes(wantedTitle) ? 2 : 0) +
             (normalized.includes(wantedArtist) ? 2 : 0);
-          return { href: match[1].replace(/&amp;/g, "&"), score };
+          return { href: decodeHtmlEntities(match[1]), score };
         }).filter(item => item.score === 4)[0];
         if (!candidate) return [];
         const page = await request(new URL(candidate.href, root).toString(), {
@@ -147,16 +215,7 @@ export function createAdditionalProviders({ request, normalizeMany, normalizedKe
         if (typeof page !== "string") return [];
         const details = page.match(/<div\b[^>]*id=["'](?:lrc|lyrics)_[^"']+_details["'][^>]*>([\s\S]*?)<\/div>/i)?.[1];
         if (!details) return [];
-        const lyricText = details
-          .replace(/<br\s*\/?\s*>/gi, "\n")
-          .replace(/<\/(?:p|div|li)>/gi, "\n")
-          .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-          .replace(/<style\b[\s\S]*?<\/style>/gi, "")
-          .replace(/<[^>]*>/g, "")
-          .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-          .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ")
-          .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-          .replace(/\n[ \t]+/g, "\n").trim();
+        const lyricText = stripHtmlText(details);
         if (!lyricText) return [];
         const isSynced = /\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/.test(lyricText);
         return normalizeMany({

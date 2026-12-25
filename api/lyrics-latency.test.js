@@ -54,7 +54,7 @@ function abortError() {
 // settle until their request signal is aborted; lrc.red/lrclib/popcat/itunes
 // return deterministic fixtures; every other provider gets an empty object.
 function createFetchMock(options = {}) {
-  const state = { aborted: [], calls: [] };
+  const state = { aborted: new Set(), calls: [] };
   const hang = new Set(options.hang || []);
   const fetchMock = (url, init = {}) => {
     const target = new URL(String(url));
@@ -64,7 +64,7 @@ function createFetchMock(options = {}) {
       return new Promise((resolve, reject) => {
         const signal = init.signal;
         const abort = () => {
-          state.aborted.push(host);
+          state.aborted.add(host);
           reject(abortError());
         };
         if (signal?.aborted) abort();
@@ -142,7 +142,7 @@ test("decisive high-priority result returns immediately and cancels pending prov
     assert.equal(payload.found, true);
     assert.equal(payload.lyrics.provider, "lrc-red");
     assert.deepEqual(payload.sources, ["lrc-red"]);
-    assert.ok(state.aborted.includes("lrclib.net"), "pending lrclib request should be aborted");
+    assert.ok(state.aborted.has("lrclib.net"), "pending lrclib request should be aborted");
     const lrclibStatus = payload.providerStatuses.find(item => item.provider === "lrclib");
     assert.equal(lrclibStatus.status, "cancelled");
     assert.ok(payload.providerStatuses.some(item => item.provider === "netease"));
@@ -193,7 +193,7 @@ test("lrc-red cannot win line preference while LRCLIB is still pending", async (
     assert.ok(elapsed < 1200, `expected budget cutoff well before the 2000ms provider timeout, took ${elapsed}ms`);
     assert.equal(payload.found, true);
     assert.equal(payload.lyrics.provider, "lrc-red");
-    assert.ok(state.aborted.includes("lrclib.net"));
+    assert.ok(state.aborted.has("lrclib.net"));
     assert.equal(payload.providerStatuses.find(item => item.provider === "lrclib").status, "cancelled");
   });
 });
@@ -216,7 +216,7 @@ test("low-priority winner is returned at the fan-out budget instead of waiting f
     assert.ok(elapsed < 1200, `expected fan-out budget cutoff, took ${elapsed}ms`);
     assert.equal(payload.found, true);
     assert.equal(payload.lyrics.provider, "lrclib");
-    assert.ok(state.aborted.includes("lrc.red"));
+    assert.ok(state.aborted.has("lrc.red"));
     assert.equal(payload.providerStatuses.find(item => item.provider === "lrc-red").status, "cancelled");
   });
 });
@@ -238,8 +238,8 @@ test("no-result lookups stop at the extended budget and abort slow providers", a
     const elapsed = Date.now() - startedAt;
     assert.ok(elapsed < 1200, `expected extended budget cutoff, took ${elapsed}ms`);
     assert.equal(payload.found, false);
-    assert.ok(state.aborted.includes("lrclib.net"));
-    assert.ok(state.aborted.includes("lrc.red"));
+    assert.ok(state.aborted.has("lrclib.net"));
+    assert.ok(state.aborted.has("lrc.red"));
     const popcatStatus = payload.providerStatuses.find(item => item.provider === "popcat");
     assert.equal(popcatStatus.fallback, true);
     assert.equal(popcatStatus.status, "no_lyrics");
@@ -282,7 +282,7 @@ test("explicit provider searches receive an overall provider-chain timeout", asy
     const elapsed = Date.now() - startedAt;
     assert.ok(elapsed < 1000, `expected provider timeout around 60ms, took ${elapsed}ms`);
     assert.equal(payload.found, false);
-    assert.ok(state.aborted.includes("api.lyrics.ovh"));
+    assert.ok(state.aborted.has("api.lyrics.ovh"));
     assert.equal(payload.providerStatuses.length, 1);
     assert.equal(payload.providerStatuses[0].provider, "lyricsovh");
     assert.equal(payload.providerStatuses[0].status, "timeout");
