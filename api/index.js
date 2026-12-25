@@ -51,8 +51,58 @@ function firstString(...values) {
   return null;
 }
 function xmlDecode(value) {
-  return value.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  return value.replace(/&(#x[0-9a-f]{1,6}|#\\d{1,7}|amp|lt|gt|quot|apos);/gi, (entity, ref) => {
+    const name = ref.toLowerCase();
+    if (name === "amp") return "&";
+    if (name === "lt") return "<";
+    if (name === "gt") return ">";
+    if (name === "quot") return '"';
+    if (name === "apos") return "'";
+    const codePoint = name.startsWith("#x")
+      ? Number.parseInt(name.slice(2), 16)
+      : Number.parseInt(name.slice(1), 10);
+    const surrogate = codePoint >= 0xd800 && codePoint <= 0xdfff;
+    return Number.isInteger(codePoint) && codePoint > 0 && codePoint <= 0x10ffff && !surrogate
+      ? String.fromCodePoint(codePoint)
+      : entity;
+  });
+}
+function stripXmlMarkup(source) {
+  const value = String(source ?? "");
+  const output = [];
+  let index = 0;
+  while (index < value.length) {
+    if (value.startsWith("<!--", index)) {
+      const end = value.indexOf("-->", index + 4);
+      index = end < 0 ? value.length : end + 3;
+      continue;
+    }
+    if (value.startsWith("<![CDATA[", index)) {
+      const end = value.indexOf("]]>", index + 9);
+      if (end < 0) { output.push(value.slice(index + 9)); break; }
+      output.push(value.slice(index + 9, end));
+      index = end + 3;
+      continue;
+    }
+    if (value[index] === "<") {
+      let end = index + 1;
+      let quote = "";
+      for (; end < value.length; end += 1) {
+        const char = value[end];
+        if (quote) {
+          if (char === quote) quote = "";
+        } else if (char === '"' || char === "'") {
+          quote = char;
+        } else if (char === ">") {
+          break;
+        }
+      }
+      if (end < value.length) { index = end + 1; continue; }
+    }
+    output.push(value[index]);
+    index += 1;
+  }
+  return output.join("");
 }
 // Remove embedded translation subtrees before extracting or returning TTML.
  // Many TTML sources place Chinese translations inside nested spans such as
@@ -61,7 +111,7 @@ function stripTtmlTranslations(ttml) {
   if (typeof ttml !== "string" || !ttml) return ttml;
   // Only strip Chinese translation spans when the primary lyric text is
   // English. This avoids damaging Chinese-language songs or their originals.
-  const withoutChineseSpans = ttml.replace(/<span\b[^>]*xml:lang=["']zh(?:-[^"']*)?["'][^>]*>[\s\S]*?<\/span>/gi, "");
+  const withoutChineseSpans = stripXmlMarkup(ttml);
   const rootLanguage = ttml.match(/<tt\b[^>]*xml:lang=["']([^"']+)["']/i)?.[1] || "";
   const letters = withoutChineseSpans.replace(/<[^>]*>/g, "").match(/[A-Za-z\u3400-\u9fff]/g) || [];
   const latinLetters = letters.filter(char => /[A-Za-z]/.test(char)).length;
@@ -112,10 +162,10 @@ function ttmlToText(ttml) {
   const re = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
   let m;
   while ((m = re.exec(ttml)) !== null) {
-    const line = xmlDecode(m[1].replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+    const line = xmlDecode(stripXmlMarkup(m[1])).replace(/\s+/g, " ").trim();
     if (line) lines.push(line);
   }
-  return lines.length ? lines.join("\n") : xmlDecode(ttml.replace(/<[^>]*>/g, "")).trim();
+  return lines.length ? lines.join("\n") : xmlDecode(stripXmlMarkup(ttml)).trim();
 }
 function inferSyncLevel(ttml) {
   if (!ttml) return "none";
