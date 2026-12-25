@@ -310,15 +310,10 @@ function parseTtmlLyrics(source) {
     }
   }
 
-  const paragraphs = [...sourceWithoutComments.matchAll(/<(?:[\w.-]+:)?p\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?p\s*>/gi)];
+  const paragraphs = [...sourceWithoutComments.matchAll(/<(?:[\\w.-]+:)?p\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?p\\s*>/gi)];
   const plainLyrics = paragraphs
-    .map(([, content]) =>
-      decodeXmlText(stripTestMarkup(content))
-          .replace(/<(?:[\w.-]+:)?br\b[^>]*\/?>/gi, "\n")
-          .replace(/<[^>]*>/g, "")
-      )
-    )
-    .join("\n")
+    .map(([, content]) => decodeXmlText(stripTestMarkup(content)))
+    .join("\\n")
     .trim();
 
   const contentError = validateLyricText(plainLyrics);
