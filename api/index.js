@@ -109,15 +109,9 @@ function stripXmlMarkup(source) {
  // <span xml:lang="zh-CN">...</span>, sometimes without a ttm:role attribute.
 function stripTtmlTranslations(ttml) {
   if (typeof ttml !== "string" || !ttml) return ttml;
-  // Only strip Chinese translation spans when the primary lyric text is
-  // English. This avoids damaging Chinese-language songs or their originals.
-  const withoutChineseSpans = stripXmlMarkup(ttml);
+  // Build a candidate without Chinese translation spans, then only use it
+  // when the remaining text indicates that English is the primary language.
   const rootLanguage = ttml.match(/<tt\b[^>]*xml:lang=["']([^"']+)["']/i)?.[1] || "";
-  const letters = withoutChineseSpans.match(/[A-Za-z\u3400-\u9fff]/g) || [];
-  const latinLetters = letters.filter(char => /[A-Za-z]/.test(char)).length;
-  const isEnglishPrimary = /^en(?:-|$)/i.test(rootLanguage) ||
-    (letters.length > 0 && latinLetters / letters.length >= 0.6);
-  if (!isEnglishPrimary) return ttml;
   const tokens = ttml.match(/<[^>]+>|[^<]+/g) || [];
   const stack = [];
   const output = [];
@@ -153,7 +147,12 @@ function stripTtmlTranslations(ttml) {
     if (!drop) output.push(token);
     if (!selfClosing) stack.push({ name, drop });
   }
-  return output.join("");
+  const candidate = output.join("");
+  const letters = stripXmlMarkup(candidate).match(/[A-Za-z\u3400-\u9fff]/g) || [];
+  const latinLetters = letters.filter(char => /[A-Za-z]/.test(char)).length;
+  const isEnglishPrimary = /^en(?:-|$)/i.test(rootLanguage) ||
+    (letters.length > 0 && latinLetters / letters.length >= 0.6);
+  return isEnglishPrimary ? candidate : ttml;
 }
 
 function ttmlToText(ttml) {
