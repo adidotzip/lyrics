@@ -113,7 +113,7 @@ function stripTtmlTranslations(ttml) {
   // English. This avoids damaging Chinese-language songs or their originals.
   const withoutChineseSpans = stripXmlMarkup(ttml);
   const rootLanguage = ttml.match(/<tt\b[^>]*xml:lang=["']([^"']+)["']/i)?.[1] || "";
-  const letters = withoutChineseSpans.replace(/<[^>]*>/g, "").match(/[A-Za-z\u3400-\u9fff]/g) || [];
+  const letters = withoutChineseSpans.match(/[A-Za-z\u3400-\u9fff]/g) || [];
   const latinLetters = letters.filter(char => /[A-Za-z]/.test(char)).length;
   const isEnglishPrimary = /^en(?:-|$)/i.test(rootLanguage) ||
     (letters.length > 0 && latinLetters / letters.length >= 0.6);
