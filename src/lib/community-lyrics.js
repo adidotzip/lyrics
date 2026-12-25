@@ -183,13 +183,41 @@ function decodeXmlText(value) {
   });
 }
 
+function stripInlineMarkup(value) {
+  const source = String(value ?? "");
+  const output = [];
+  let index = 0;
+  while (index < source.length) {
+    if (source[index] === "<" && /[A-Za-z/]/.test(source[index + 1] ?? "")) {
+      let end = index + 1;
+      let quote = "";
+      for (; end < source.length; end += 1) {
+        const char = source[end];
+        if (quote) {
+          if (char === quote) quote = "";
+        } else if (char === '"' || char === "'") {
+          quote = char;
+        } else if (char === ">") {
+          break;
+        }
+      }
+      if (end < source.length && /^<\s*\/?\s*[a-z][a-z0-9:-]*/i.test(source.slice(index, end + 1))) {
+        index = end + 1;
+        continue;
+      }
+    }
+    output.push(source[index]);
+    index += 1;
+  }
+  return output.join("");
+}
+
 /** Strip subtitle styling (HTML-ish tags, ASS overrides, VTT inline timestamps) from cue text. */
 function cleanCueText(text) {
   const stripped = text
     .replace(/\{\\[^}]*\}/g, "")
-    .replace(/<\d{1,3}:\d{2}(?::\d{2})?[.,]\d{1,3}>/g, "")
-    .replace(/<\/?[a-z][^>]*>/gi, "");
-  return decodeXmlText(stripped)
+    .replace(/<\d{1,3}:\d{2}(?::\d{2})?[.,]\d{1,3}>/g, "");
+  return decodeXmlText(stripInlineMarkup(stripped))
     .split("\n")
     .map(line => line.trim())
     .filter(Boolean)
