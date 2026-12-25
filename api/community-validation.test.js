@@ -14,6 +14,79 @@ const COMMON_TLDS = new Set([
   "com", "org", "net", "edu", "gov", "mil", "io", "co", "ai", "app", "dev", "me", "info", "biz", "tv", "gg"
 ]);
 
+function removeXmlComments(source) {
+  const output = [];
+  let index = 0;
+  while (index < source.length) {
+    if (source.startsWith("<!--", index)) {
+      const end = source.indexOf("-->", index + 4);
+      index = end < 0 ? source.length : end + 3;
+    } else {
+      output.push(source[index]);
+      index += 1;
+    }
+  }
+  return output.join("");
+}
+
+function removeCdataSections(source) {
+  const output = [];
+  let index = 0;
+  while (index < source.length) {
+    if (source.startsWith("<![CDATA[", index)) {
+      const end = source.indexOf("]]>", index + 9);
+      index = end < 0 ? source.length : end + 3;
+    } else {
+      output.push(source[index]);
+      index += 1;
+    }
+  }
+  return output.join("");
+}
+
+function stripTestMarkup(source) {
+  const output = [];
+  let index = 0;
+  while (index < source.length) {
+    if (source.startsWith("<!--", index)) {
+      const end = source.indexOf("-->", index + 4);
+      index = end < 0 ? source.length : end + 3;
+      continue;
+    }
+    if (source.startsWith("<![CDATA[", index)) {
+      const end = source.indexOf("]]>", index + 9);
+      if (end < 0) { output.push(source.slice(index + 9)); break; }
+      output.push(source.slice(index + 9, end));
+      index = end + 3;
+      continue;
+    }
+    if (source[index] === "<" && /[A-Za-z/!?]/.test(source[index + 1] ?? "")) {
+      let end = index + 1;
+      let quote = "";
+      for (; end < source.length; end += 1) {
+        const char = source[end];
+        if (quote) {
+          if (char === quote) quote = "";
+        } else if (char === '"' || char === "'") {
+          quote = char;
+        } else if (char === ">") {
+          break;
+        }
+      }
+      if (end < source.length) {
+        const tag = source.slice(index, end + 1);
+        const name = tag.match(/^<\s*\/?\s*([a-z][a-z0-9:-]*)/i)?.[1]?.toLowerCase();
+        if (name === "br") output.push("\n");
+        index = end + 1;
+        continue;
+      }
+    }
+    output.push(source[index]);
+    index += 1;
+  }
+  return output.join("");
+}
+
 function baseResult(overrides = {}) {
   return {
     valid: false,
@@ -212,8 +285,8 @@ function parseLrcLyrics(lyrics, lines) {
 }
 
 function parseTtmlLyrics(source) {
-  const sourceWithoutComments = source.replace(/<!--[\s\S]*?-->/g, "");
-  const sourceWithoutCdata = sourceWithoutComments.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+  const sourceWithoutComments = removeXmlComments(source);
+  const sourceWithoutCdata = removeCdataSections(sourceWithoutComments);
   const rootSource = sourceWithoutComments.replace(/^\s*<\?xml[^?]*\?>\s*/i, "").trimStart();
 
   if (
@@ -240,11 +313,7 @@ function parseTtmlLyrics(source) {
   const paragraphs = [...sourceWithoutComments.matchAll(/<(?:[\w.-]+:)?p\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?p\s*>/gi)];
   const plainLyrics = paragraphs
     .map(([, content]) =>
-      decodeXmlText(
-        content
-          .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, cdata) =>
-            Array.from(cdata, ch => `&#${ch.codePointAt(0)};`).join("")
-          )
+      decodeXmlText(stripTestMarkup(content))
           .replace(/<(?:[\w.-]+:)?br\b[^>]*\/?>/gi, "\n")
           .replace(/<[^>]*>/g, "")
       )
@@ -527,11 +596,10 @@ function parseVttLyrics(source) {
     if (startMs === null || endMs === null || endMs <= startMs) {
       return baseResult({ message: "Invalid WebVTT timestamp range.", lyrics: source });
     }
-    const text = blockLines
+    const rawText = blockLines
       .slice(timingLineIndex + 1)
-      .join("\n")
-      .replace(/<[^>]+>/g, "")
-      .trim();
+      .join("\n");
+    const text = stripTestMarkup(rawText).trim();
     lines.push({ text, start_ms: startMs, end_ms: endMs });
   }
 
